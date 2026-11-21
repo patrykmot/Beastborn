@@ -59,5 +59,10 @@ Idea now is to use this or 2026.11.14 as second opponent.
 ![img.png](img.png)
 
 # Results of training (2026.11.18)
-Looks super good. Benchmar won 64% vs ai_bot.safetensors.good4.20261115
+Looks super good. Benchmark won 64% vs ai_bot.safetensors.good4.20261115
 ![img_1.png](pic/img_13.png)
+
+# Results of training (2026.11.21)
+Looks super good. Benchmark  won 66% vs ai_bot.safetensors.good4.20261115
+
+![img_1.png](pic/img_14.png)

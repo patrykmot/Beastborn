@@ -273,8 +273,10 @@ def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learn
     losses: list[float] = []
     results: list = []
     turns: int = 0
+    assert max_epoch_t <= 1 # Otherwise max_epoch_t^2 will be bigger not smaller!
+    min_temp =  max_epoch_t * max_epoch_t
     while gsm.phase is Phase.AWAITING_COMMAND and turns < max_turns:
-        temperature: float = cosine_annealing_temperature(turns, max_turns, 0.0, max_epoch_t)
+        temperature: float = cosine_annealing_temperature(turns, max_turns, min_temp, max_epoch_t)
         turns += 1
         if gsm.active_player != seat:
             action = get_opponent_move(gsm, opponent_strategy, rng, temperature)

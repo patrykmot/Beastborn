@@ -26,3 +26,5 @@
 2026-11-14 00:38:12,150 INFO eval_ai_bot: Result: 100 games, 20 wins (20%), 73 losses, 0 draws, 7 stopped (7%), 78.7 unit turns, score -130.8, 38 s
 2026-11-14 23:11:45,631 INFO eval_ai_bot: Arguments: --games 100 --weights D:\projects\Beastborn2\beastborn\data\ai_bot.safetensors --opponent ai --opponent-weights D:\projects\Beastborn2\beastborn\data\ai_bot.safetensors.good1 --map-seed 1 --max-turns 200 --seed 1 --log eval_ai_bot.log --csv  --bgn  --run  --epoch None
 2026-11-14 23:12:33,106 INFO eval_ai_bot: Result: 100 games, 77 wins (77%), 18 losses, 0 draws, 5 stopped (5%), 95.0 unit turns, score +116.2, 47 s
+2026-11-21 19:44:20,338 INFO eval_ai_bot: Arguments: --games 100 --weights D:\projects\Beastborn2\beastborn\data\ai_bot.safetensors --opponent ai --opponent-weights ..\beastborn\data\ai_bot.safetensors.good5.20261118 --map-seed 2 --max-turns 200 --seed 1 --log eval_ai_bot.log --csv  --bgn  --run  --epoch None
+2026-11-21 19:45:28,616 INFO eval_ai_bot: Result: 100 games, 41 wins (41%), 26 losses, 0 draws, 33 stopped (33%), 140.5 unit turns, score +12.1, 68 s
