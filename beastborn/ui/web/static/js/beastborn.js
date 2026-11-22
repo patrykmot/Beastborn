@@ -456,6 +456,13 @@ $(function () {
   // ------------------------------------------------------------------ screens
   function showScreen(inGame) {
     $("#start-screen").toggleClass("d-none", inGame);
+    $("body").toggleClass("on-start", !inGame);  // the start screen shows img/start_background.jpg
+    if (!inGame) {  // the "New game" card flies in from the bottom (again each time the start screen opens)
+      const card = $("#start-screen .card")[0];
+      card.classList.remove("fly-in");
+      void card.offsetWidth;  // restart the animation
+      card.classList.add("fly-in");
+    }
     $("#game-screen, #game-badge, #btn-copy-link").toggleClass("d-none", !inGame);
     Music.play(inGame ? "fight" : "intro");
   }

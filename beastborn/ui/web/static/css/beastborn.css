@@ -41,6 +41,26 @@
   --bs-border-radius-pill: 3px;
 }
 body { background: radial-gradient(ellipse at top, #1b1f27 0%, #13151a 60%) fixed; }
+/* Start screen: the pixel-art scene behind the "New game" card (darkened a little at the centre for readability) */
+body.on-start {
+  background:
+    radial-gradient(ellipse at center, rgb(10 12 16 / 0.55) 0%, rgb(10 12 16 / 0.15) 45%, rgb(10 12 16 / 0) 70%),
+    url(/static/img/start_background.jpg) center / cover no-repeat fixed,
+    #13151a;
+  image-rendering: pixelated;
+}
+body.on-start #start-screen .card { --bs-card-bg: rgb(22 25 31 / 0.88); backdrop-filter: blur(2px); }
+body.on-start .navbar { background-color: rgb(28 31 38 / 0.9) !important; }
+#start-screen .card.fly-in { animation: card-fly-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
+@keyframes card-fly-in {
+  from { transform: translateY(70vh); opacity: 0; }
+  60% { opacity: 1; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #start-screen .card.fly-in { animation-duration: 0.01s; }
+}
+body.on-start footer { background: rgb(19 21 26 / 0.85); border-top-color: transparent !important; }
 .navbar { --bs-navbar-padding-y: 0.35rem; box-shadow: 0 2px 0 var(--ink); }
 .navbar-brand, h1, .h1, h2, .h2, h3, .h3, .btn, .badge, .card-header, .form-label, .px-font {
   font-family: var(--px-font);
