@@ -51,8 +51,6 @@ class GameRecorder(GameListener):
         return GameRecord(
             game_id=self.game_id,
             seed=view.seed,
-            width=view.board.width,
-            height=view.board.height,
             player_names=tuple(player.name for player in view.players),
             entries=tuple(BgnEntry.from_command(command, origin, events) for command, events, origin in self._played),
         )

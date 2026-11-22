@@ -51,7 +51,7 @@ def play_random_game(gsm, seed: int, max_commands: int = 2000, whole_turns: bool
 
 
 def recorded_game(seed: int = 3, whole_turns: bool = True, names=("Learner", "Opponent")):
-    gsm = new_game(2, seed=seed, width=10, height=10, player_names=list(names))
+    gsm = new_game(seed=seed, player_names=list(names))
     recorder = GameRecorder(gsm, game_id=1_700_000_000_000 + seed)
     play_random_game(gsm, seed, whole_turns=whole_turns)
     return gsm, recorder.record()
@@ -88,24 +88,31 @@ def test_actions_and_entries():
 
 
 def test_the_line_format():
-    record = GameRecord(1793637382469, 42, 10, 10, ("Learner", "Opponent"), (
+    record = GameRecord(1793637382469, 42, ("Learner", "Opponent"), (
         BgnEntry.parse("a1:(b2,-)"), BgnEntry.parse("j10:(xh9,-)"), BgnEntry.parse("b2:c3"),
     ))
     line = "[1793637382469][42][10x10][2][Learner|Opponent][a1:(b2,-) j10:(xh9,-) b2:c3]"
     assert record.to_line() == line
     assert GameRecord.from_line(line) == record
-    assert GameRecord.from_line("[1][2][12x10][3][a|b|c][]") == GameRecord(1, 2, 12, 10, ("a", "b", "c"))
+
+
+def test_a_record_has_two_players():
+    with pytest.raises(BgnError):
+        GameRecord(1, 2, ("solo",))
+    with pytest.raises(BgnError):
+        GameRecord(1, 2, ("a", "b", "c"))
 
 
 def test_player_names_are_escaped():
-    names = ("Bot [v2] | 100%", "new\nline", "%5B")
-    record = GameRecord(1, 2, 10, 10, names)
-    assert record.to_line() == "[1][2][10x10][3][Bot %5Bv2%5D %7C 100%25|new%0Aline|%255B][]"
+    names = ("Bot [v2] | 100%", "new\nline%5B")
+    record = GameRecord(1, 2, names)
+    assert record.to_line() == "[1][2][10x10][2][Bot %5Bv2%5D %7C 100%25|new%0Aline%255B][]"
     assert GameRecord.from_line(record.to_line()).player_names == names
 
 
 @pytest.mark.parametrize("line", [
     "", "[1][2][10x10][2][a|b]", "[1][2][10][2][a|b][]", "[1][2][10x10][3][a|b][]", "[1][2][17x10][2][a|b][]",
+    "[1][2][12x12][2][a|b][]", "[1][2][10x12][2][a|b][]", "[1][2][10x10][3][a|b|c][]", "[1][2][10x10][1][a][]",
     "[1][2][10x10][2][a|b][a1:c3 zz]", "[x][2][10x10][2][a|b][]", "[1][2][10x10][2][a|b][] tail",
 ])
 def test_invalid_lines(line):
@@ -114,7 +121,7 @@ def test_invalid_lines(line):
 
 
 def test_files_hold_several_games(tmp_path):
-    first, second = GameRecord(1, 10, 10, 10, ("a", "b")), GameRecord(2, 20, 12, 12, ("c", "d"))
+    first, second = GameRecord(1, 10, ("a", "b")), GameRecord(2, 20, ("c", "d"))
     path = tmp_path / "games.bgn"
     write_bgn(path, [first])
     append_bgn(path, second)
@@ -151,7 +158,7 @@ class Spy(GameListener):
 
 def test_listeners_see_every_logged_command_and_rollback():
     spy, late = Spy(), Spy()
-    gsm = new_game(2, seed=1, width=10, height=10, listeners=[spy])
+    gsm = new_game(seed=1, listeners=[spy])
     assert not gsm.submit(MoveCommand(99, P(0, 0))).ok  # rejected: not logged, nobody is told
     assert spy.calls == []
     gsm.add_listener(late)
@@ -170,7 +177,7 @@ def test_listeners_follow_the_log_through_searches_and_get_the_logged_command():
     """Strategies try attacks and undo them: the listener's log is still the GSM's. An attack that moved first is
     logged with the tile it moved to (the GSM picked it)."""
     spy = Spy()
-    gsm = play_random_game(new_game(2, seed=5, width=10, height=10, listeners=[spy]), 5, whole_turns=False)
+    gsm = play_random_game(new_game(seed=5, listeners=[spy]), 5, whole_turns=False)
     assert spy.log() == gsm.command_log
     assert any(kind == "rollback" for kind, *_ in spy.calls)
     moved_attacks = [(command, result) for kind, command, result, _ in spy.calls
@@ -182,7 +189,7 @@ def test_listeners_follow_the_log_through_searches_and_get_the_logged_command():
 
 def test_a_wrapper_rejected_part_way_is_logged_with_the_part_that_ran():
     spy = Spy()
-    gsm = new_game(2, seed=6, width=10, height=10, listeners=[spy])
+    gsm = new_game(seed=6, listeners=[spy])
     recorder = GameRecorder(gsm)
     unit = gsm.active_unit
     start = gsm.unit_position(unit)
@@ -200,7 +207,7 @@ def test_a_wrapper_rejected_part_way_is_logged_with_the_part_that_ran():
 def test_a_recorded_game_replays_exactly(tmp_path, whole_turns):
     gsm, record = recorded_game(seed=3, whole_turns=whole_turns)
     assert gsm.phase is Phase.GAME_OVER  # a whole game, up to its winner
-    assert record.seed == 3 and (record.width, record.height) == (10, 10)
+    assert record.seed == 3 and record.to_line().startswith("[") and "[10x10][2]" in record.to_line()
     assert record.player_names == ("Learner", "Opponent") and len(record.entries) == len(gsm.command_log)
 
     path = tmp_path / "game.bgn"
@@ -219,7 +226,7 @@ def test_a_recorded_game_replays_exactly(tmp_path, whole_turns):
 
 
 def test_the_record_follows_rollbacks_and_ignores_bot_searches():
-    gsm = new_game(2, seed=8, width=10, height=10, player_names=["Bot", "Random"])
+    gsm = new_game(seed=8, player_names=["Bot", "Random"])
     recorder = GameRecorder(gsm)
     bot = BotPlayerController(depth=2, workers=1, rng=random.Random(1),
                               find_action_strategy=RandomAllFindActionStrategy(random.Random(1)))
@@ -233,15 +240,15 @@ def test_the_record_follows_rollbacks_and_ignores_bot_searches():
 
 
 def test_the_recorder_needs_a_new_game_made_by_new_game():
-    gsm = new_game(2, seed=1, width=10, height=10)
+    gsm = new_game(seed=1)
     gsm.submit(EndTurnCommand())
     with pytest.raises(ValueError):
         GameRecorder(gsm)  # it would miss the first command
     with pytest.raises(ValueError):
-        GameRecorder(new_game(2, seed=1, start=False))
+        GameRecorder(new_game(seed=1, start=False))
     with pytest.raises(ValueError):  # no seed: the map cannot be built again
         GameRecorder(custom_game(Board.from_strings(["...."]), [(0, KING, (0, 0)), (1, KING, (3, 0))]))
-    gsm = new_game(2, seed=1, width=10, height=10)
+    gsm = new_game(seed=1)
     recorder = GameRecorder(gsm)
     assert recorder.game_id > 1_700_000_000_000  # milliseconds since the epoch
     gsm.remove_listener(recorder)
@@ -372,7 +379,7 @@ def test_monitor_reads_new_games_as_they_are_written(tmp_path):
     path.write_text("", encoding="utf-8")
     source = BgnSource(path)
     assert not source.poll()
-    first, second = GameRecord(1, 1, 10, 10, ("a", "b")), GameRecord(2, 2, 10, 10, ("a", "b"))
+    first, second = GameRecord(1, 1, ("a", "b")), GameRecord(2, 2, ("a", "b"))
     append_bgn(path, first)
     with open(path, "a", encoding="utf-8") as file:
         file.write(second.to_line()[:20])  # a line still being written

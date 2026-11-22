@@ -38,7 +38,7 @@ def snapshot(gsm):
 
 def game_after(seed, turns):
     """A 10x10 game after ``turns`` random unit turns."""
-    gsm = new_game(2, seed=seed, width=10, height=10)
+    gsm = new_game(seed=seed)
     rng = random.Random(seed)
     for _ in range(turns):
         gsm.submit(rng.choice(AllFindActionStrategy().find_all_possible_actions(gsm)))
@@ -120,8 +120,9 @@ def test_encoding_from_the_other_side_swaps_my_and_enemy_planes():
 
 
 def test_only_10x10_boards():
+    small = custom_game(Board.from_strings(["....."] * 5), [(0, KING, (0, 0)), (1, KING, (4, 4))])
     with pytest.raises(ValueError, match="10x10"):
-        AIFindActionStrategy().rank(new_game(2, seed=1, width=12, height=12))
+        AIFindActionStrategy().rank(small)
 
 
 # ---------------------------------------------------------------- ranking (WORKING)

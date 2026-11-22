@@ -114,8 +114,7 @@ def evaluate(
     for index in range(games):
         seat: int = index % 2
         names: list[str] = [BOT_NAME, opponent_name] if seat == 0 else [opponent_name, BOT_NAME]
-        gsm: GameStateMachine = new_game(2, seed=map_seed + index, width=C.AI_BOARD_SIZE, height=C.AI_BOARD_SIZE,
-                                         player_names=names)
+        gsm: GameStateMachine = new_game(seed=map_seed + index, player_names=names)
         recorder: GameRecorder | None = GameRecorder(gsm) if bgn_file is not None else None
         turns: int = 0
         while gsm.phase is Phase.AWAITING_COMMAND and turns < max_turns:

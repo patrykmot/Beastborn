@@ -21,7 +21,8 @@ Modes (``AIMode``): WORKING rates and sorts. LEARNING also keeps a replay memory
 (``train_step``): target = reward + gamma * net(best next afterstate of the same player), MSE loss, Adam.
 Training games: ``tools/train_ai_bot.py``.
 
-Only 10x10 boards (``constant.AI_BOARD_SIZE``): any other size raises ``ValueError``. 2-player games only.
+The network reads ``constant.MAP_SIZE`` x ``MAP_SIZE`` boards, the size of every game; a custom board of another
+size raises ``ValueError``.
 
 Read only, like every strategy: each action is tried with ``submit`` and always undone with ``rollback``.
 
@@ -56,6 +57,7 @@ from tinygrad.nn.state import get_parameters, get_state_dict, load_state_dict
 from beastborn import constant as C
 from beastborn.control.find_action_strategy import AllFindActionStrategy, FindActionStrategy
 from beastborn.domain.effects import EffectKind
+from beastborn.domain.player import opponent
 from beastborn.game.commands import Command, CommandResult
 from beastborn.game.state import Phase
 from beastborn.game.state_machine import GameStateMachine
@@ -86,7 +88,7 @@ class Ranked:
     action: Command
     value: float  # score / AI_SCORE_SCALE + net, or +inf / -inf for a won / lost game
     score: int  # score difference after the action (my score minus my opponent's)
-    afterstate: np.ndarray  # (AI_CHANNELS, AI_BOARD_SIZE, AI_BOARD_SIZE), float32
+    afterstate: np.ndarray  # (AI_CHANNELS, MAP_SIZE, MAP_SIZE), float32
 
 
 class Transition(NamedTuple):
@@ -97,16 +99,8 @@ class Transition(NamedTuple):
 
 
 def score_difference(gsm: GameStateMachine, me: int) -> int:
-    """My score minus my opponent's (the bot's ``evaluate``). Only for 2-player games."""
-    return gsm.score(me) - gsm.score(_opponent(gsm.view(), me))
-
-
-def _opponent(view: GameView, me: int) -> int:
-    """The other player of a 2-player game."""
-    players: list[int] = [p.index for p in view.players]
-    if len(players) != C.BOT_PLAYERS:
-        raise ValueError(f"The AI strategy needs a {C.BOT_PLAYERS}-player game, got {len(players)} players")
-    return next(p for p in players if p != me)
+    """My score minus my opponent's (the bot's ``evaluate``)."""
+    return gsm.score(me) - gsm.score(opponent(me))
 
 def scale_score_for_ai(score):
     return score / C.AI_SCORE_SCALE
@@ -233,7 +227,7 @@ class AfterstateNet:
     """
 
     def __init__(self, channels: int = C.AI_CHANNELS, filters: int = C.AI_FILTERS, blocks: int = C.AI_BLOCKS,
-                 size: int = C.AI_BOARD_SIZE, leaky_slope: float = C.AI_LEAKY_SLOPE) -> None:
+                 size: int = C.MAP_SIZE, leaky_slope: float = C.AI_LEAKY_SLOPE) -> None:
         self.leaky_slope: float = leaky_slope
         self.stem: nn.Conv2d = nn.Conv2d(channels, filters, 3, padding=1)
         self.blocks: list[ResBlock] = [ResBlock(filters, leaky_slope) for _ in range(blocks)]
@@ -355,9 +349,9 @@ class AIFindActionStrategy(FindActionStrategy):
         me: int = gsm.active_player
         start: GameView = gsm.view()
         self._check_board(start)
-        opponent: int = _opponent(start, me)  # once: an action never changes who plays (one view per action less)
+        other: int = opponent(me)
         actions: list[Command] = self.base.find_all_possible_actions(gsm)
-        states: np.ndarray = np.zeros((len(actions), C.AI_CHANNELS, C.AI_BOARD_SIZE, C.AI_BOARD_SIZE), np.float32)
+        states: np.ndarray = np.zeros((len(actions), C.AI_CHANNELS, C.MAP_SIZE, C.MAP_SIZE), np.float32)
         scores: list[int] = []
         exact: list[float | None] = []  # +inf / -inf for a finished game, else None
         for index, action in enumerate(actions):
@@ -370,7 +364,7 @@ class AIFindActionStrategy(FindActionStrategy):
             try:
                 view: GameView = gsm.view()
                 self._encode(view, me, states[index])
-                scores.append(gsm.score(me) - gsm.score(opponent))  # = score_difference(gsm, me)
+                scores.append(gsm.score(me) - gsm.score(other))  # = score_difference(gsm, me)
                 exact.append(None if view.phase is not Phase.GAME_OVER or view.winner is None
                              else float("inf") if view.winner == me else float("-inf"))
             finally:
@@ -390,7 +384,7 @@ class AIFindActionStrategy(FindActionStrategy):
         """The board now as the network sees it, for player ``me``: (AI_CHANNELS, 10, 10), float32."""
         view: GameView = gsm.view()
         self._check_board(view)
-        out: np.ndarray = np.zeros((C.AI_CHANNELS, C.AI_BOARD_SIZE, C.AI_BOARD_SIZE), np.float32)
+        out: np.ndarray = np.zeros((C.AI_CHANNELS, C.MAP_SIZE, C.MAP_SIZE), np.float32)
         self._encode(view, me, out)
         return out
 
@@ -414,14 +408,14 @@ class AIFindActionStrategy(FindActionStrategy):
 
     @staticmethod
     def _check_board(view: GameView) -> None:
-        if (view.board.width, view.board.height) != (C.AI_BOARD_SIZE, C.AI_BOARD_SIZE):
-            raise ValueError(f"The AI strategy supports only {C.AI_BOARD_SIZE}x{C.AI_BOARD_SIZE} boards, "
+        if (view.board.width, view.board.height) != (C.MAP_SIZE, C.MAP_SIZE):
+            raise ValueError(f"The AI strategy supports only {C.MAP_SIZE}x{C.MAP_SIZE} boards, "
                              f"got {view.board.width}x{view.board.height}")
 
     def _encode(self, view: GameView, me: int, out: np.ndarray) -> None:
         """Write the planes into ``out`` (zeros). Terrain never changes in a game: built once per board."""
         if self._terrain is None or self._terrain[0] is not view.board:
-            terrain: np.ndarray = np.zeros((2, C.AI_BOARD_SIZE, C.AI_BOARD_SIZE), np.float32)
+            terrain: np.ndarray = np.zeros((2, C.MAP_SIZE, C.MAP_SIZE), np.float32)
             for pos in view.board.positions():
                 tile = view.board.tile(pos)
                 terrain[0, pos.y, pos.x] = tile.elevation / C.MAX_ELEVATION

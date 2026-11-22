@@ -14,7 +14,7 @@ class FakeClock:
 
 def test_create_get_delete():
     store = SessionStore()
-    session = store.create(new_game(2, seed=1))
+    session = store.create(new_game(seed=1))
     assert len(session.id) == 32
     assert store.get(session.id) is session
     assert store.delete(session.id)
@@ -24,8 +24,8 @@ def test_create_get_delete():
 
 def test_games_are_independent():
     store = SessionStore()
-    a = store.create(new_game(2, seed=1))
-    b = store.create(new_game(2, seed=1))
+    a = store.create(new_game(seed=1))
+    b = store.create(new_game(seed=1))
     assert a.id != b.id
     assert a.interaction.gsm is not b.interaction.gsm
     a.interaction.gsm.submit(EndTurnCommand())
@@ -36,7 +36,7 @@ def test_games_are_independent():
 def test_idle_games_expire():
     clock = FakeClock()
     store = SessionStore(ttl_seconds=60, clock=clock)
-    session = store.create(new_game(2, seed=1))
+    session = store.create(new_game(seed=1))
     clock.now += 59
     assert store.get(session.id) is session  # access refreshes the timer
     clock.now += 59
@@ -49,15 +49,15 @@ def test_idle_games_expire():
 def test_expired_games_are_purged_on_create():
     clock = FakeClock()
     store = SessionStore(ttl_seconds=60, clock=clock)
-    store.create(new_game(2, seed=1))
+    store.create(new_game(seed=1))
     clock.now += 61
-    store.create(new_game(2, seed=2))
+    store.create(new_game(seed=2))
     assert len(store) == 1
 
 
 def test_max_sessions():
     store = SessionStore(max_sessions=2)
-    store.create(new_game(2, seed=1))
-    store.create(new_game(2, seed=2))
+    store.create(new_game(seed=1))
+    store.create(new_game(seed=2))
     with pytest.raises(TooManySessions):
-        store.create(new_game(2, seed=3))
+        store.create(new_game(seed=3))

@@ -266,8 +266,7 @@ def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learn
     """
     started: float = time.perf_counter()
     names: list[str] = [LEARNER_NAME, opponent_name] if seat == 0 else [opponent_name, LEARNER_NAME]
-    gsm: GameStateMachine = new_game(2, seed=game_seed, width=C.AI_BOARD_SIZE, height=C.AI_BOARD_SIZE,
-                                     player_names=names)
+    gsm: GameStateMachine = new_game(seed=game_seed, player_names=names)
     recorder: GameRecorder | None = GameRecorder(gsm) if bgn_file is not None else None
     pending: Ranked | None = None  # the learner's last afterstate
     losses: list[float] = []

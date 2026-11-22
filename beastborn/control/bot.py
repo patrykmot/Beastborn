@@ -42,6 +42,7 @@ from beastborn.control import AIFindActionStrategy
 from beastborn.control.bot_voice import BotVoice, Mood
 from beastborn.control.controller import PlayerController
 from beastborn.control.find_action_strategy import FindActionStrategy, RandomAllFindActionStrategy
+from beastborn.domain.player import opponent
 from beastborn.engine.interface import CalculationEngine
 from beastborn.game.commands import Command, CommandResult, CommandType, WrapperCommand
 from beastborn.game.state import GameState, Phase
@@ -166,7 +167,7 @@ class BotPlayerController(PlayerController):
     # ------------------------------------------------------------------ evaluation
     def evaluate(self, gsm: GameStateMachine, me: int) -> int:
         """How good the board is for player ``me``: my score minus my opponent's (positive = good for me)."""
-        return gsm.score(me) - gsm.score(self._opponent(gsm, me))
+        return gsm.score(me) - gsm.score(opponent(me))
 
     def _terminal_value(self, gsm: GameStateMachine, me: int, depth: int) -> int:
         """A won game is worth more the sooner it comes (a lost one costs more the sooner it comes)."""
@@ -174,11 +175,6 @@ class BotPlayerController(PlayerController):
         if winner is None:
             return self.evaluate(gsm, me)
         return C.BOT_WIN_SCORE + depth if winner == me else -C.BOT_WIN_SCORE - depth
-
-    @staticmethod
-    def _opponent(gsm: GameStateMachine, me: int) -> int:
-        """The other player (a bot plays only in 2-player games, ``constant.BOT_PLAYERS``)."""
-        return next(p.index for p in gsm.view().players if p.index != me)
 
     # ------------------------------------------------------------------ search (ALG)
     def _best_action(self, gsm: GameStateMachine, me: int) -> tuple[Command, int | None]:

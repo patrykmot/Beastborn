@@ -4,7 +4,7 @@ Owns all state changes: validates commands, asks the Calculation Engine for numb
 applies the results and emits events. It contains no formulas of its own.
 
 Turn flow: a round gives every unit on the board one turn. The GSM picks the unit (players cannot choose):
-players take turns in index order (P1, P2, ..., P1, ...), and each player's units go in id order. A unit that
+players take turns (P1, P2, P1, ...), and each player's units go in id order. A unit that
 cannot move or attack right now is put off until no unit that can act is left this round (others may free it).
 In its turn a unit regenerates, its status effects tick, then it moves and attacks until it cannot do anything
 more (the GSM ends its turn) or ``EndTurnCommand`` ends it. When every unit has had its turn, the next round starts.

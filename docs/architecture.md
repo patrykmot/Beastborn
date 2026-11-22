@@ -51,21 +51,23 @@ from beastborn.game import new_game
 class MyEngine(StandardCalculationEngine):
     def step_cost(self, unit, src, dst):
         return 1
-gsm = new_game(2, engine=MyEngine())
+gsm = new_game(engine=MyEngine())
 ```
 
 Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_rules_without_touching_gsm` checks this.
 
 ## Game State Machine (`beastborn/game`)
 
+- Every game made by `new_game(seed)` has two players (`NUM_PLAYERS`) on a `MAP_SIZE` x `MAP_SIZE` (10x10) map;
+  neither can be chosen. `custom_game` (tests, scenarios) takes a hand-made board of any size, still with two players.
 - Phases: `SETUP → AWAITING_COMMAND ⇄ … → GAME_OVER`.
 - `gsm.start()` begins round 1 and the first unit's turn. `new_game()` calls it for you.
 - Turn flow (the GSM picks the unit, players cannot):
   - A round gives every unit on the board one turn. `gsm.active_unit` is the unit whose turn it is,
     `gsm.active_player` its owner. Only the active unit can be used in commands and queries.
-  - Players take turns in index order, each round starting with the first player; a player's units go in id order.
+  - Players take turns (P1, P2, P1, ...), each round starting with Player 1; a player's units go in id order.
     A unit that cannot move or attack now (checked with the energy it will have after its regeneration) is put off
-    until no unit that can act is left in the round. Players without units (Boss killed) are skipped.
+    until no unit that can act is left in the round.
   - Start of a unit's turn: 1. energy regeneration, 2. status ticks, 3. death.
   - The unit moves and attacks (several commands) until it cannot move one tile nor hit anything: then the GSM
     ends its turn by itself and the next unit's turn starts in the same `CommandResult`. `EndTurnCommand` ends it
@@ -99,7 +101,7 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     be repeated back to the start of the game. `submit` keeps the state from before each command untouched in a
     history next to `command_log` and works on a copy (`GameState.copy()`, the board is shared because it never
     changes), so a rollback brings back the very same objects. A rejected or failing command leaves the state as it was.
-    Cost: about 8 KB of memory per command (4 players).
+    Cost: one copy of the game state (a few KB) per command.
   - `AttackCommand(attacker, target, move_to=None)`: gsm will attack target, if needed move is a swell made before attack.
 - Listeners (`listener.py`): a `GameListener` given to `GameStateMachine(state, engine, listeners=[...])` (also
   `new_game(..., listeners=...)`, `custom_game`) or added with `gsm.add_listener` gets `on_command(gsm, command, result)`
@@ -107,7 +109,7 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
   strategies submit and roll back while they search, so a listener always sees the same command log as the GSM.
   `unit_position(unit_id)` is a cheap query for listeners.
 - Recorded games (`bgn.py`, `recorder.py`, format in [bgn.md](bgn.md)): `GameRecorder(gsm)` follows a game made by
-  `new_game` from its first command and `record()` returns a `GameRecord` (seed, board size, player names, one
+  `new_game` from its first command and `record()` returns a `GameRecord` (seed, player names, one
   `BgnEntry` per logged command). `GameRecord.to_line()` / `from_line()`, `read_bgn`, `write_bgn`, `append_bgn` read
   and write `.bgn` files; `replay(record)` plays a record to its end in a new GSM (`record.new_game()`).
 - Map generation (`map_generator.py`) is the only random part. It uses `random.Random(seed)`.
@@ -134,7 +136,7 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
 - `intents.py` maps request JSON to the existing intents: `click` → `ClickTile`, `end_turn` → `EndTurn`.
 - `serializers.py` turns an `Interaction` into the state JSON: board, units, players, `active_unit`, what it can do (`reachable` tiles with cost and path, `targets` with exact damage), message and log. Nothing is recomputed.
 - `app.py`: `create_app(store=None)` returns the Flask app.
-  - `POST /api/games` (with `bots: [seat]` for a bot), `GET /api/games/{id}`, `POST /api/games/{id}/intents`,
+  - `POST /api/games` (body: optional `seed`, and `bots: [seat]` for a bot; `players` / `size` are rejected), `GET /api/games/{id}`, `POST /api/games/{id}/intents`,
     `POST /api/games/{id}/bot-step`, `DELETE /api/games/{id}`, plus the static page at `/`.
   - Each intent runs under the game's lock: `interaction.handle(intent)` → `render(...)`. Intents are ignored while
     a bot plays.
@@ -156,8 +158,8 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
 - A bot is a `PlayerController` whose `choose_command(gsm)` returns the command for `gsm.active_unit`. Give the
   session's `Interaction` the controllers (`Interaction(gsm, controllers={player_index: MyBot()})`); `tick()` lets the
   bot whose turn it is play one command, and the web client calls it through `bot-step`.
-- `BotPlayerController` (`bot.py`) is the real bot. Only one, and only in 2-player games (`MAX_BOTS`,
-  `BOT_PLAYERS`; the web API checks it). It runs **alpha-beta** search over whole unit turns:
+- `BotPlayerController` (`bot.py`) is the real bot. At most one per game (`MAX_BOTS`; the web API
+  checks it), on either seat. It runs **alpha-beta** search over whole unit turns:
   - one ply = one action of its `FindActionStrategy` (a whole unit turn); depth `BOT_SEARCH_DEPTH` = 4.
   - each action is tried with `submit` and always undone with `rollback` (in a `finally`), so the game is exactly the
     same afterwards; `choose_command` checks the command log and `view()` after every search and raises if not.
@@ -188,8 +190,8 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     (`AfterstateNet`, a small ResNet over 16 planes of 10x10: terrain, both sides' units with HP, energy and venom,
     both Bosses; LeakyReLU activations, slope `AI_LEAKY_SLOPE`; drawing: `docs/beastborn_afterstate_net.png`) only
     guesses how the score will change later. Its last layer starts at zero, so a new network gives the
-    exact score order. A won game is `+inf`, a lost one `-inf`. **10x10 boards only** (`AI_BOARD_SIZE`; other sizes
-    raise `ValueError`), 2-player games. Each action is tried with `submit` and undone with `rollback`; the ranking is
+    exact score order. A won game is `+inf`, a lost one `-inf`. It reads `MAP_SIZE` x `MAP_SIZE` boards (a custom
+    board of another size raises `ValueError`). Each action is tried with `submit` and undone with `rollback`; the ranking is
     cached per state. Network calls are batched, padded to 16, 32, 64... and compiled with `TinyJit`.
     - The bot finds the same value with any order of the same actions (alpha-beta); the order only changes how many
       branches are cut. The bot still sorts attacks, then moves, then waiting; the AI order counts inside each group.

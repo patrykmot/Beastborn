@@ -14,7 +14,7 @@ pytestmark = pytest.mark.usefixtures("scenario_rules")  # tests/conftest.py
 
 
 def test_render_is_json_and_matches_gsm():
-    gsm = new_game(3, seed=11)
+    gsm = new_game(seed=11)
     ui = Interaction(gsm)
     unit_id = gsm.active_unit
 
@@ -31,7 +31,7 @@ def test_render_is_json_and_matches_gsm():
 
 
 def test_effects_and_log_limit():
-    gsm = new_game(2, seed=1)
+    gsm = new_game(seed=1)
     gsm._state.units[2].effects = (StatusEffect(EffectKind.VENOM, 1, 2),)
     ui = Interaction(gsm)
     ui.log.extend(f"line {i}" for i in range(100))
@@ -98,7 +98,7 @@ def test_targets_after_a_move_carry_the_move_and_the_walk_is_animated():
 def test_bot_fields_and_speech_step():
     from beastborn.control import BotPlayerController, BotVoice, Mood, RandomAllFindActionStrategy
 
-    gsm = new_game(2, seed=3)
+    gsm = new_game(seed=3)
     ui = Interaction(gsm, controllers={0: BotPlayerController(1, BotVoice({m: ["hi"] for m in Mood}),
                                                          find_action_strategy=RandomAllFindActionStrategy())})
     state = render("g", ui)

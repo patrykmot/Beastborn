@@ -6,13 +6,14 @@ Fields, each in brackets:
 
 1. game id: milliseconds since the Unix epoch when the game was created,
 2. map seed (``new_game(seed=...)``),
-3. board size, width ``x`` height,
-4. number of players,
+3. board size, width ``x`` height: always ``MAP_SIZE x MAP_SIZE`` (``10x10``),
+4. number of players: always ``NUM_PLAYERS`` (``2``),
 5. player names, ``|`` between them (``%``, ``[``, ``]``, ``|`` and line breaks are written as ``%25``, ``%5B``...),
 6. game data.
 
-A ``.bgn`` file (UTF-8) holds any number of games, one per line. Seed, size and players are all ``new_game`` needs to
-build the same map and armies again (with the same units.json and constant.py).
+A ``.bgn`` file (UTF-8) holds any number of games, one per line. The seed is all ``new_game`` needs to build the same
+map and armies again (with the same units.json and constant.py). Fields 3 and 4 are kept so that the format stays
+the same; a line with another board size or number of players is rejected (``BgnError``).
 
 Tiles are written as in chess: column letter + row number, ``a1`` = ``Position(0, 0)`` (top-left), x -> ``a..p``,
 y -> ``1..16``.
@@ -38,6 +39,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from beastborn import constant as C
 from beastborn.domain.position import Position
 from beastborn.engine.interface import CalculationEngine
 from beastborn.game import events as ev
@@ -202,32 +204,23 @@ class GameRecord:
 
     game_id: int  # milliseconds since the Unix epoch when the game was created
     seed: int
-    width: int
-    height: int
-    player_names: tuple[str, ...]
+    player_names: tuple[str, ...]  # one per player, in seat order
     entries: tuple[BgnEntry, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "player_names", tuple(self.player_names))
         object.__setattr__(self, "entries", tuple(self.entries))
-        if not (1 <= self.width <= len(COLUMNS) and 1 <= self.height <= len(COLUMNS)):
-            raise BgnError(f"Board {self.width}x{self.height}: BGN tiles go up to {len(COLUMNS)}x{len(COLUMNS)}")
-        if not self.player_names:
-            raise BgnError("A game needs players")
-
-    @property
-    def num_players(self) -> int:
-        return len(self.player_names)
+        if len(self.player_names) != C.NUM_PLAYERS:
+            raise BgnError(f"A game has {C.NUM_PLAYERS} players, got {len(self.player_names)} names")
 
     def new_game(self, engine: CalculationEngine | None = None) -> GameStateMachine:
         """The game as it started: same map, armies and player names, no command played yet."""
-        return new_game(self.num_players, self.seed, self.width, self.height, engine=engine,
-                        player_names=list(self.player_names))
+        return new_game(self.seed, engine=engine, player_names=self.player_names)
 
     def to_line(self) -> str:
         names: str = NAME_SEPARATOR.join(_escape(name) for name in self.player_names)
         data: str = ENTRY_SEPARATOR.join(str(entry) for entry in self.entries)
-        return f"[{self.game_id}][{self.seed}][{self.width}x{self.height}][{self.num_players}][{names}][{data}]"
+        return f"[{self.game_id}][{self.seed}][{C.MAP_SIZE}x{C.MAP_SIZE}][{C.NUM_PLAYERS}][{names}][{data}]"
 
     @classmethod
     def from_line(cls, line: str) -> GameRecord:
@@ -235,11 +228,15 @@ class GameRecord:
         if match is None:
             raise BgnError("Not a BGN game: expected [id][seed][WxH][players][names][data]")
         game_id, seed, width, height, players, names, data = match.groups()
+        if (int(width), int(height)) != (C.MAP_SIZE, C.MAP_SIZE):
+            raise BgnError(f"Board {width}x{height}: every game is played on {C.MAP_SIZE}x{C.MAP_SIZE}")
+        if int(players) != C.NUM_PLAYERS:
+            raise BgnError(f"{players} players: every game has {C.NUM_PLAYERS}")
         player_names: tuple[str, ...] = tuple(_unescape(name) for name in names.split(NAME_SEPARATOR))
         if len(player_names) != int(players):
             raise BgnError(f"{players} players but {len(player_names)} names")
         entries: tuple[BgnEntry, ...] = tuple(BgnEntry.parse(text) for text in data.split())
-        return cls(int(game_id), int(seed), int(width), int(height), player_names, entries)
+        return cls(int(game_id), int(seed), player_names, entries)
 
 
 def replay(record: GameRecord, engine: CalculationEngine | None = None) -> GameStateMachine:

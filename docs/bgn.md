@@ -14,14 +14,15 @@ Code: `beastborn/game/bgn.py` (format), `beastborn/game/recorder.py` (recording)
 |---|---|---|---|
 | 1 | game id | `1793637382469` | milliseconds since the Unix epoch when the game was created |
 | 2 | seed | `42` | `new_game(seed=...)`: the map and armies |
-| 3 | board | `10x10` | width `x` height |
-| 4 | players | `2` | number of players |
+| 3 | board | `10x10` | width `x` height: always `10x10` (`MAP_SIZE`) |
+| 4 | players | `2` | number of players: always `2` (`NUM_PLAYERS`) |
 | 5 | names | `Learner\|Opponent` | player names in seat order, `\|` between them; `%`, `[`, `]`, `\|` and line breaks are written `%25`, `%5B`, `%5D`, `%7C`, `%0A`, `%0D` |
 | 6 | game data | `a1:(b2,-) ...` | the command log, see below |
 
 A `.bgn` file is UTF-8 with any number of games, one per line (empty lines are skipped).
-Seed, board size and players are all `new_game` needs, so a record replays only with the same `units.json` and
-`constant.py` it was played with. A record that no longer fits the game raises `BgnError` when replayed.
+The seed is all `new_game` needs, so a record replays only with the same `units.json` and `constant.py` it was
+played with. Fields 3 and 4 never change but stay in the line, so older files still read; a line with another board
+size or number of players raises `BgnError`. A record that no longer fits the game raises `BgnError` when replayed.
 
 ## Tiles
 
@@ -51,7 +52,7 @@ before it, to find the units on the tiles.
 from beastborn.game import GameRecorder, new_game, read_bgn
 from beastborn.game.bgn import append_bgn, replay
 
-gsm = new_game(2, seed=42, width=10, height=10, player_names=["Learner", "Opponent"])
+gsm = new_game(seed=42, player_names=["Learner", "Opponent"])
 recorder = GameRecorder(gsm)            # listens to the GSM from its first command on
 ...                                     # play: bots may submit and roll back freely while they search
 append_bgn("games.bgn", recorder.record())

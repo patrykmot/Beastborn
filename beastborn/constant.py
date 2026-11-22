@@ -6,15 +6,15 @@ rules checked by tests/test_architecture.py.
 
 The rule numbers (movement, combat, effects, energy) are read directly by the Calculation Engine
 (``engine.standard_engine``): change a value here and every game uses it.
-Map generation and turn settings are read directly too. Only the map size is chosen per game
-(``new_game(width=..., height=...)``, the browser picks one of MAP_SIZES); DEFAULT_MAP_SIZE is used otherwise.
+Map generation and turn settings are read directly too. Every game is the same format: NUM_PLAYERS players (each a
+human or the bot) on a MAP_SIZE x MAP_SIZE map; nothing about it is chosen per game except the seed.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final, Literal, get_args
+from typing import Final
 
 # =============================================s========================= application
 GAME_NAME: Final[str] = "Beastborn"
@@ -32,15 +32,11 @@ STATIC_DIR: Final[Path] = PACKAGE_DIR / "ui" / "web" / "static"
 TERRAIN_SYMBOLS: Final[Mapping[str, str]] = MappingProxyType({".": "grass", "m": "mud"})
 
 # ====================================================================== players
-MIN_PLAYERS: Final[int] = 2
-MAX_PLAYERS: Final[int] = 4
-DEFAULT_PLAYERS: Final[int] = 2
+NUM_PLAYERS: Final[int] = 2  # every game: Player 1 vs Player 2, each a human or the bot
 PLAYER_NAME_TEMPLATE: Final[str] = "Player {number}"  # number = index + 1
 
 # ====================================================================== game setup
-MapSize = Literal[10, 12, 16]
-MAP_SIZES: Final[tuple[int, ...]] = get_args(MapSize)
-DEFAULT_MAP_SIZE: Final[MapSize] = 12  # used when new_game() gets no width / height
+MAP_SIZE: Final[int] = 10  # every map is MAP_SIZE x MAP_SIZE tiles (the AI network reads exactly this size)
 # Every army: one Boss (the unit with "boss": true) + these units next to it, same for every player.
 BIG_RATS_PER_PLAYER: Final[int] = 1
 PEASANTS_PER_PLAYER: Final[int] = 1
@@ -118,18 +114,16 @@ SCORE_PER_ELEVATION_LEVEL: Final[int] = 0  # per level above the ground each of 
 SCORE_PER_KILL: Final[int] = 10  # extra per opponent's unit that has fallen (killed, or its Boss died)
 
 # ====================================================================== bot (beastborn/control/bot.py)
-BOT_SEARCH_DEPTH: Final[int] = 8  # unit turns the bot searches ahead (one ply = one whole unit turn)
+BOT_SEARCH_DEPTH: Final[int] = 10  # unit turns the bot searches ahead (one ply = one whole unit turn)
 AI_MAX_RETURNED_COMMANDS: Final[int | None] = 2  # find_all_possible_actions returns only the best N (None = all)
 BOT_WORKERS: Final[int | None] = None  # processes for one bot search: None = all CPU cores, 1 = no extra processes
 BOT_WIN_SCORE: Final[int] = 1_000_000  # search value of a won game (a lost one = minus this); far above any score
 MAX_BOTS: Final[int] = 1  # bots per game
-BOT_PLAYERS: Final[int] = 2  # a bot can play only in games with exactly this many players (2-player search)
 BOT_NAME_TEMPLATE: Final[str] = "Player {number} (Bot)"  # number = index + 1
 BOT_LINES_FILE: Final[Path] = PACKAGE_DIR / "data" / "bot_lines.json"  # what the bot says, by mood
 
 # ====================================================================== AI (control/ai_find_action_strategy.py)
 # A small tinygrad network rates the board after each possible action; the bot's strategy lists actions best first.
-AI_BOARD_SIZE: Final[int] = 10  # the network reads only AI_BOARD_SIZE x AI_BOARD_SIZE boards
 # Input planes, [channel, y, x]. "My" = the player who chooses the action. One identity plane per unit type
 # (1.0 where such a unit stands); a unit whose key is not one of these (and that is not a Boss) has no identity plane.
 # HP and energy: current / max. Venom: remaining rounds of all its Venom stacks / VENOM_DURATION.

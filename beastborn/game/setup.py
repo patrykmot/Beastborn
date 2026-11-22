@@ -21,19 +21,18 @@ Placement = tuple[int, UnitStats, tuple[int, int]]  # (owner, stats, (x, y))
 
 
 def new_game(
-    num_players: int = C.DEFAULT_PLAYERS,
     seed: int | None = None,
-    width: int = C.DEFAULT_MAP_SIZE,
-    height: int = C.DEFAULT_MAP_SIZE,
     engine: CalculationEngine | None = None,
     roster: Roster | None = None,
-    player_names: list[str] | None = None,
+    player_names: Sequence[str] | None = None,
     start: bool = True,
     listeners: Sequence[GameListener] = (),
 ) -> GameStateMachine:
-    """Random ``width`` x ``height`` map + the same army (see ``make_army``) in each corner.
+    """A ``NUM_PLAYERS``-player game on a random ``MAP_SIZE`` x ``MAP_SIZE`` map, the same army (see ``make_army``)
+    in each player's corner.
 
-    The same seed always produces the same map. ``listeners``: given to the ``GameStateMachine``.
+    The same seed always produces the same map. ``player_names``: one per player (default ``Player 1``,
+    ``Player 2``). ``listeners``: given to the ``GameStateMachine``.
     """
     engine = engine or StandardCalculationEngine()
     roster = roster or load_roster()
@@ -41,34 +40,35 @@ def new_game(
         seed = random.SystemRandom().randrange(C.SEED_RANGE)
     rng: random.Random = random.Random(seed)
 
-    corners: list[Position] = corner_positions(width, height, num_players)  # validates player count
-    board: Board = generate_board(width, height, num_players, rng)
-    armies: list[list[UnitStats]] = [make_army(roster) for _ in range(num_players)]
+    players: list[Player] = make_players(player_names)  # validates the names first
+    board: Board = generate_board(rng)
+    armies: list[list[UnitStats]] = [make_army(roster) for _ in players]
 
-    units: dict[int, UnitState] = place_armies(board, corners, armies, engine)
-    state: GameState = GameState(
-        board=board, players=make_players(num_players, player_names), units=units, seed=seed
-    )
+    units: dict[int, UnitState] = place_armies(board, corner_positions(), armies, engine)
+    state: GameState = GameState(board=board, players=players, units=units, seed=seed)
     return _create_machine(state, engine, start, listeners)
 
 
 def custom_game(
     board: Board,
     placements: list[Placement],
-    num_players: int = C.DEFAULT_PLAYERS,
     engine: CalculationEngine | None = None,
     start: bool = True,
     listeners: Sequence[GameListener] = (),
 ) -> GameStateMachine:
-    """A game on a hand-made board: ``placements`` = [(owner, stats, (x, y)), ...]. For tests and scenarios."""
+    """A game on a hand-made board: ``placements`` = [(owner, stats, (x, y)), ...]. For tests and scenarios.
+
+    The board may have any size (small boards keep tests short); there are always ``NUM_PLAYERS`` players.
+    """
+    for owner, _stats, _xy in placements:
+        if not 0 <= owner < C.NUM_PLAYERS:
+            raise ValueError(f"Unit owner must be a player from 0 to {C.NUM_PLAYERS - 1}, got {owner}")
     engine = engine or StandardCalculationEngine()
     units: dict[int, UnitState] = {
         unit_id: make_unit(unit_id, owner, stats, Position(*xy), engine)
         for unit_id, (owner, stats, xy) in enumerate(placements, start=1)
     }
-    state: GameState = GameState(
-        board=board, players=make_players(num_players), units=units
-    )
+    state: GameState = GameState(board=board, players=make_players(), units=units)
     return _create_machine(state, engine, start, listeners)
 
 
@@ -82,10 +82,13 @@ def make_army(roster: Roster) -> list[UnitStats]:
     return [roster.boss] + [roster[key] for key, count in counts for _ in range(count)]
 
 
-def make_players(num_players: int, names: list[str] | None = None) -> list[Player]:
-    """``Player 1``, ``Player 2``... unless ``names`` are given."""
-    names = names or [C.PLAYER_NAME_TEMPLATE.format(number=i + 1) for i in range(num_players)]
-    return [Player(i, names[i]) for i in range(num_players)]
+def make_players(names: Sequence[str] | None = None) -> list[Player]:
+    """The ``NUM_PLAYERS`` players: ``Player 1``, ``Player 2`` unless ``names`` (one per player) are given."""
+    if names is None:
+        names = [C.PLAYER_NAME_TEMPLATE.format(number=i + 1) for i in range(C.NUM_PLAYERS)]
+    if len(names) != C.NUM_PLAYERS:
+        raise ValueError(f"A game has {C.NUM_PLAYERS} players, got {len(names)} names")
+    return [Player(i, name) for i, name in enumerate(names)]
 
 
 def place_armies(

@@ -13,10 +13,10 @@ $(function () {
 
   console.info(document.title);
 
-  const PLAYER_COLORS = ["#d6483f", "#3e7cde", "#e2b830", "#a056cc"];
+  const PLAYER_COLORS = ["#d6483f", "#3e7cde"];  // Player 1, Player 2
   const SPRITES = new Set(["boss", "big_rat", "peasant", "archer"]);
   const MIN_TILE = 28, MAX_TILE = 64;
-  const BOT_PLAYERS = 2;     // a bot can only play in a 2-player game (constant.BOT_PLAYERS)
+  const BOT_SEAT = 1;        // "Player vs Bot": the bot plays Player 2, the human moves first
 
   let state = null;          // last state from the server
   let busy = false;          // a request is in flight
@@ -57,7 +57,7 @@ $(function () {
 
   // Helpers
   const esc = (text) => $("<div>").text(String(text)).html();
-  const color = (player) => PLAYER_COLORS[player % PLAYER_COLORS.length];
+  const color = (player) => PLAYER_COLORS[player];
   const team = (player) => `--team:${color(player)}`;
   const key = (x, y) => `${x},${y}`;
   const pct = (value, max) => Math.max(0, Math.min(100, Math.round((100 * value) / max)));
@@ -176,15 +176,12 @@ $(function () {
   function startGame() {
     if (busy) return;
     const seed = $("#seed").val();
-    const players = Number($("input[name=players]:checked").val());
-    const bot = $("input[name=bot]:checked").val();
+    const vsBot = $("input[name=mode]:checked").val() === "pvb";
     stopWatching();
     setBusy(true);
     api.create({
-      players,
-      size: Number($("#size").val()),
       seed: seed === "" ? null : Number(seed),
-      bots: players === BOT_PLAYERS && bot !== "" && bot !== undefined ? [Number(bot)] : [],
+      bots: vsBot ? [BOT_SEAT] : [],
     })
       .done(setState)
       .fail((xhr) => toast(errorText(xhr)))
@@ -597,9 +594,6 @@ $(function () {
 
   // Events
   $("#start-form").on("submit", (e) => { e.preventDefault(); startGame(); });
-  const syncBotRow = () => $("#bot-row").toggleClass("d-none", Number($("input[name=players]:checked").val()) !== BOT_PLAYERS);
-  $("input[name=players]").on("change", syncBotRow);
-  syncBotRow();
   $("#turn-info").on("click", "#btn-watch-continue", () => {
     watchFailed = false;
     renderTurn();

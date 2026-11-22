@@ -1,6 +1,7 @@
 """``ReplayController``: a player that plays the commands of a recorded game (BGN, game/bgn.py)."""
 from __future__ import annotations
 
+from beastborn import constant as C
 from beastborn.control.controller import PlayerController
 from beastborn.game.bgn import GameRecord
 from beastborn.game.commands import Command
@@ -22,7 +23,7 @@ class ReplayController(PlayerController):
     def for_players(cls, record: GameRecord) -> dict[int, PlayerController]:
         """Controllers for ``Interaction``: one ``ReplayController`` playing every seat of the record."""
         controller: ReplayController = cls(record)
-        return {player: controller for player in range(record.num_players)}
+        return {player: controller for player in range(C.NUM_PLAYERS)}
 
     def choose_command(self, gsm: GameStateMachine) -> Command | None:
         index: int = len(gsm.command_log)

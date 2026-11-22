@@ -33,51 +33,27 @@
         <div class="card-body p-4">
           <div class="text-center mb-3">
             <div class="start-art mb-2">
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/peasant.svg); --team:#d6483f"></span>
-              <span class="sprite sprite-xl" style="--sprite:url(/static/img/units/boss.svg); --team:#e2b830"></span>
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/archer.svg); --team:#3e7cde"></span>
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/big_rat.svg); --team:#a056cc"></span>
+              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/archer.svg); --team:#d6483f"></span>
+              <span class="sprite sprite-xl" style="--sprite:url(/static/img/units/boss.svg); --team:#d6483f"></span>
+              <span class="start-vs text-secondary fw-bold">vs</span>
+              <span class="sprite sprite-xl" style="--sprite:url(/static/img/units/boss.svg); --team:#3e7cde"></span>
+              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/big_rat.svg); --team:#3e7cde"></span>
             </div>
             <h1 class="h3 mb-1">New game</h1>
-            <p class="text-secondary small mb-0">Hot-seat tactics, or play the bot. No dice: energy, terrain and height decide every fight.</p>
+            <p class="text-secondary small mb-0">One on one on a 10×10 map: hot-seat, or against the bot. No dice: energy, terrain and height decide every fight.</p>
           </div>
 
           <form id="start-form" autocomplete="off">
-            <div class="form-label">Players</div>
-            <div class="btn-group w-100 mb-3" role="group" aria-label="Players">
-              <input type="radio" class="btn-check" name="players" id="players-2" value="2" checked>
-              <label class="btn btn-outline-primary" for="players-2">2</label>
-              <input type="radio" class="btn-check" name="players" id="players-3" value="3">
-              <label class="btn btn-outline-primary" for="players-3">3</label>
-              <input type="radio" class="btn-check" name="players" id="players-4" value="4">
-              <label class="btn btn-outline-primary" for="players-4">4</label>
+            <div class="btn-group w-100 mb-3" role="group" aria-label="Opponent">
+              <input type="radio" class="btn-check" name="mode" id="mode-pvp" value="pvp">
+              <label class="btn btn-outline-primary" for="mode-pvp"><i class="bi bi-people-fill"></i> Player vs Player</label>
+              <input type="radio" class="btn-check" name="mode" id="mode-pvb" value="pvb" checked>
+              <label class="btn btn-outline-primary" for="mode-pvb"><i class="bi bi-robot"></i> Player vs Bot</label>
             </div>
 
-            <div id="bot-row" class="mb-3">
-              <div class="form-label">Bot <span class="text-secondary small">(2-player games)</span></div>
-              <div class="btn-group w-100" role="group" aria-label="Bot">
-                <input type="radio" class="btn-check" name="bot" id="bot-none" value="">
-                <label class="btn btn-outline-secondary" for="bot-none">No bot</label>
-                <input type="radio" class="btn-check" name="bot" id="bot-p1" value="0">
-                <label class="btn btn-outline-secondary" for="bot-p1"><i class="bi bi-robot"></i> Player 1</label>
-                <input type="radio" class="btn-check" name="bot" id="bot-p2" value="1" checked>
-                <label class="btn btn-outline-secondary" for="bot-p2"><i class="bi bi-robot"></i> Player 2</label>
-              </div>
-            </div>
-
-            <div class="row g-2 mb-3">
-              <div class="col-7">
-                <label class="form-label" for="size">Map size</label>
-                <select class="form-select" id="size">
-                  <option value="10">Small (10×10)</option>
-                  <option value="12" selected>Normal (12×12)</option>
-                  <option value="16">Large (16×16)</option>
-                </select>
-              </div>
-              <div class="col-5">
-                <label class="form-label" for="seed">Seed</label>
-                <input class="form-control" id="seed" type="number" min="0" placeholder="random">
-              </div>
+            <div class="mb-3">
+              <label class="form-label" for="seed">Seed <span class="text-secondary small">(optional)</span></label>
+              <input class="form-control" id="seed" type="number" min="0" placeholder="random">
             </div>
 
             <button id="btn-start" type="submit" class="btn btn-success btn-lg w-100">

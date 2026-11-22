@@ -14,54 +14,45 @@ from beastborn.domain.terrain import TerrainType, Tile
 Grid = list[list[int]]
 
 
-def validate_player_count(num_players: int) -> None:
-    if not C.MIN_PLAYERS <= num_players <= C.MAX_PLAYERS:
-        raise ValueError(f"Number of players must be {C.MIN_PLAYERS}-{C.MAX_PLAYERS}, got {num_players}")
+def corner_positions() -> list[Position]:
+    """Where each player's Boss starts: P1 top-left, P2 bottom-right (they face each other)."""
+    last: int = C.MAP_SIZE - 1
+    return [Position(0, 0), Position(last, last)]
 
 
-def corner_positions(width: int, height: int, num_players: int) -> list[Position]:
-    """P1 top-left, P2 bottom-right, P3 top-right, P4 bottom-left (2 players face each other)."""
-    validate_player_count(num_players)
-    corners: list[Position] = [
-        Position(0, 0),
-        Position(width - 1, height - 1),
-        Position(width - 1, 0),
-        Position(0, height - 1),
-    ]
-    return corners[:num_players]
-
-
-def spawn_zone(corner: Position, width: int, height: int, size: int) -> set[Position]:
-    xs: range = range(0, size) if corner.x == 0 else range(width - size, width)
-    ys: range = range(0, size) if corner.y == 0 else range(height - size, height)
+def spawn_zone(corner: Position, size: int = C.SPAWN_ZONE_SIZE) -> set[Position]:
+    """The ``size`` x ``size`` square of tiles in ``corner``."""
+    xs: range = range(0, size) if corner.x == 0 else range(C.MAP_SIZE - size, C.MAP_SIZE)
+    ys: range = range(0, size) if corner.y == 0 else range(C.MAP_SIZE - size, C.MAP_SIZE)
     return {Position(x, y) for x in xs for y in ys}
 
 
-def validate_map_size(width: int, height: int) -> None:
-    if width < 2 * C.SPAWN_ZONE_SIZE or height < 2 * C.SPAWN_ZONE_SIZE:
-        raise ValueError("Map too small for the spawn zones")
-    if C.UNITS_PER_PLAYER + 1 > C.SPAWN_ZONE_SIZE**2:
-        raise ValueError("Boss + units must fit in the spawn zone")
+def _all_corners() -> list[Position]:
+    """The four corners of the map: the two spawn corners and the two empty ones."""
+    last: int = C.MAP_SIZE - 1
+    return [Position(0, 0), Position(last, last), Position(last, 0), Position(0, last)]
 
 
-def _density_count(width: int, height: int, per_100_tiles: int, minimum: int) -> int:
-    """How many features (hills, mud patches) a map of this size gets."""
-    return max(minimum, width * height * per_100_tiles // C.TILES_PER_DENSITY_UNIT)
+def _density_count(per_100_tiles: int, minimum: int) -> int:
+    """How many features (hills, mud patches) the map gets."""
+    return max(minimum, C.MAP_SIZE * C.MAP_SIZE * per_100_tiles // C.TILES_PER_DENSITY_UNIT)
 
 
-def generate_board(width: int, height: int, num_players: int, rng: random.Random) -> Board:
-    validate_map_size(width, height)
-    w, h = width, height
+def generate_board(rng: random.Random) -> Board:
+    """A random ``MAP_SIZE`` x ``MAP_SIZE`` map; the same ``rng`` state always gives the same map."""
+    w = h = C.MAP_SIZE
     terrain: list[list[TerrainType]] = [[TerrainType.GRASS] * w for _ in range(h)]
     elevation: Grid = [[0] * w for _ in range(h)]
 
     protected: set[Position] = set()
-    for corner in corner_positions(w, h, C.MAX_PLAYERS):  # keep all corners fair, even unused ones
-        protected |= spawn_zone(corner, w, h, C.SPAWN_ZONE_SIZE)
+    # All four corners stay flat grass, not only the two spawn corners: this keeps the map of every seed exactly as
+    # it was when 3-4 player games existed, so recorded games (.bgn) and the AI's training data still replay.
+    for corner in _all_corners():
+        protected |= spawn_zone(corner)
     free: list[Position] = [Position(x, y) for y in range(h) for x in range(w) if Position(x, y) not in protected]
 
     # Hills: a raised diamond (base level) with a peak (base level .. MAX_ELEVATION) in the middle.
-    for _ in range(_density_count(w, h, C.HILLS_PER_100_TILES, C.MIN_HILLS)):
+    for _ in range(_density_count(C.HILLS_PER_100_TILES, C.MIN_HILLS)):
         centre: Position = rng.choice(free)
         peak: int = rng.randint(C.HILL_BASE_ELEVATION, C.MAX_ELEVATION)
         for p in (centre, *centre.neighbours()):
@@ -70,7 +61,7 @@ def generate_board(width: int, height: int, num_players: int, rng: random.Random
         elevation[centre.y][centre.x] = max(elevation[centre.y][centre.x], peak)
 
     # Mud: short random walks.
-    for _ in range(_density_count(w, h, C.MUD_PATCHES_PER_100_TILES, C.MIN_MUD_PATCHES)):
+    for _ in range(_density_count(C.MUD_PATCHES_PER_100_TILES, C.MIN_MUD_PATCHES)):
         pos: Position = rng.choice(free)
         for _ in range(rng.randint(C.MUD_WALK_MIN_STEPS, C.MUD_WALK_MAX_STEPS)):
             terrain[pos.y][pos.x] = TerrainType.MUD

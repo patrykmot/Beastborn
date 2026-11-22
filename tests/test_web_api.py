@@ -31,7 +31,7 @@ def client(store):
 
 
 def new(client, **body):
-    response = client.post("/api/games", json={"players": 2, "seed": 42, **body})
+    response = client.post("/api/games", json={"seed": 42, **body})
     assert response.status_code == 201, response.text
     return response.json
 
@@ -52,7 +52,7 @@ def test_create_game_state_shape(client):
     assert re.fullmatch(r"[0-9a-f]{32}", state["game_id"])
     assert state["phase"] == "awaiting_command"
     assert state["active_player"] == 0 and state["round"] == 1 and state["seed"] == 42
-    assert state["board"]["width"] == C.DEFAULT_MAP_SIZE and len(state["board"]["tiles"]) == C.DEFAULT_MAP_SIZE
+    assert state["board"]["width"] == C.MAP_SIZE and len(state["board"]["tiles"]) == C.MAP_SIZE
     assert state["board"]["tiles"][0][0] == {"terrain": "grass", "elevation": 0}
     assert len(state["units"]) == 2 * (1 + UNITS_PER_PLAYER)
     assert {"id", "owner", "type", "x", "y", "hp", "max_hp", "energy", "current_def", "effects"} <= set(state["units"][0])
@@ -63,10 +63,10 @@ def test_create_game_state_shape(client):
     assert state["message"] == {"text": "", "error": False}
 
 
-def test_options_players_and_size(client):
-    state = new(client, players=C.MAX_PLAYERS, size=max(C.MAP_SIZES))
-    assert state["board"]["width"] == max(C.MAP_SIZES)
-    assert len(state["players"]) == C.MAX_PLAYERS and len(state["units"]) == C.MAX_PLAYERS * (1 + UNITS_PER_PLAYER)
+def test_every_game_is_two_players_on_10x10(client):
+    state = new(client)
+    assert (state["board"]["width"], state["board"]["height"]) == (10, 10)
+    assert [p["name"] for p in state["players"]] == ["Player 1", "Player 2"]
 
 
 def test_many_games_at_once(client):
@@ -89,8 +89,8 @@ def test_random_seed_when_missing(client):
 
 @pytest.mark.parametrize(
     "body",
-    [{"players": C.MIN_PLAYERS - 1}, {"players": C.MAX_PLAYERS + 1}, {"size": max(C.MAP_SIZES) + 1}, {"seed": -1},
-     {"seed": C.MAX_SEED + 1}, {"players": "many"}],
+    # player count and map size are fixed: asking for them at all is an error, not silently ignored
+    [{"players": 2}, {"players": 4}, {"size": 10}, {"size": 16}, {"seed": -1}, {"seed": C.MAX_SEED + 1}],
 )
 def test_invalid_new_game(client, body):
     assert client.post("/api/games", json=body).status_code == 422
@@ -174,7 +174,7 @@ def test_rejected_action_reports_error_and_keeps_state(client):
 
 @pytest.mark.parametrize(
     "body",
-    [{"type": "jump"}, {"type": "cancel"}, {"type": "click"}, {"type": "click", "x": C.DEFAULT_MAP_SIZE, "y": 0},
+    [{"type": "jump"}, {"type": "cancel"}, {"type": "click"}, {"type": "click", "x": C.MAP_SIZE, "y": 0},
      {"type": "click", "x": -1, "y": 0}],
 )
 def test_invalid_intents(client, body):
@@ -261,10 +261,10 @@ def test_new_game_with_a_bot(client):
 
 @pytest.mark.parametrize(
     "body",
-    [{"bots": [0, 1]}, {"bots": [1, 1]}, {"bots": [2]}, {"bots": [-1]}, {"players": 3, "bots": [1]}, {"bots": "x"}],
+    [{"bots": [0, 1]}, {"bots": [1, 1]}, {"bots": [2]}, {"bots": [-1]}, {"players": 2, "bots": [1]}, {"bots": "x"}],
 )
 def test_invalid_bots(client, body):
-    response = client.post("/api/games", json={"players": 2, **body})
+    response = client.post("/api/games", json=body)
     assert response.status_code == 422 and response.json["detail"][0]["msg"]
 
 

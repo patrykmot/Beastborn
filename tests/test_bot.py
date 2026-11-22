@@ -66,14 +66,14 @@ def winning_hit_game():
 
 # ---------------------------------------------------------------- search
 def test_bot_returns_a_possible_action():
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     command = bot().choose_command(gsm)
     assert command in possible_actions(gsm)
     assert gsm.submit(command).ok
 
 
 def test_search_leaves_state_untouched():
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     for _ in range(3):  # a few turns into the game
         before = snapshot(gsm)
         command = bot().choose_command(gsm)
@@ -91,7 +91,7 @@ def test_state_untouched_after_error_in_search():
                 raise ZeroDivisionError("bug in the scoring")
             return super().evaluate(gsm, me)
 
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     before = snapshot(gsm)
     with pytest.raises(ZeroDivisionError):
         Broken(3, BotVoice(LINES), workers=1).choose_command(gsm)  # a local class cannot go to worker processes
@@ -158,7 +158,7 @@ def test_bot_prefers_attack_to_waiting():
 def test_equally_good_actions_are_picked_at_random():
     # The opening: nothing can be hit, so many moves are worth the same. The rng decides which one the bot plays.
     def opening(seed):
-        return Bot(2, BotVoice(LINES), random.Random(seed)).choose_command(new_game(2, seed=7))
+        return Bot(2, BotVoice(LINES), random.Random(seed)).choose_command(new_game(seed=7))
 
     assert opening(1) == opening(1)  # the same rng seed repeats the same game
     assert len({opening(seed) for seed in range(6)}) > 1
@@ -222,7 +222,7 @@ class FailsInWorker(Bot):
 
 def positions():
     """A few real positions: the opening, then turns into the game (played by a quick bot)."""
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     quick = Bot(1, BotVoice(LINES), random.Random(0), workers=1)
     for turn in range(4):
         yield gsm
@@ -242,7 +242,7 @@ def test_parallel_search_matches_one_process():
 
 
 def test_error_in_a_worker_comes_back():
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     before = snapshot(gsm)
     with pytest.raises(ValueError, match="bug in a worker"):
         FailsInWorker(3, BotVoice(LINES), workers=2).choose_command(gsm)
@@ -255,7 +255,7 @@ def test_without_processes_the_bot_searches_alone(monkeypatch, caplog):
         raise OSError("processes are not allowed here")
 
     monkeypatch.setattr(bot_module, "_pool", no_processes)
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     alone = Bot(3, BotVoice(LINES), random.Random(1), workers=1)
     fallback = Bot(3, BotVoice(LINES), random.Random(1), workers=2)
     with caplog.at_level("WARNING", logger="beastborn.control.bot"):
@@ -294,7 +294,7 @@ def test_default_strategy_is_the_ai():
 
 
 def test_bot_uses_the_given_strategy():
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     strategy = Recording()
     player = Bot(3, BotVoice(LINES), random.Random(0), find_action_strategy=strategy)
     assert player.choose_command(gsm) == EndTurnCommand()  # the only action it was given: no search
@@ -313,7 +313,7 @@ def test_bot_searches_only_the_actions_of_its_strategy():
 
 
 def test_random_strategy_for_a_worker_is_seeded():
-    gsm = new_game(2, seed=7)
+    gsm = new_game(seed=7)
     strategy = RandomAllFindActionStrategy(random.Random(0))
     strategy.find_all_possible_actions(gsm)  # fills the cache: it is not sent with the strategy
     first, again = strategy.for_worker(5), strategy.for_worker(5)

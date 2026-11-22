@@ -1,6 +1,6 @@
 # Beastborn
 
-Turn-based tactics for 2–4 hot-seat players, or one human against the bot. Beasts fight on a random battlefield with mud and hills.
+Turn-based tactics for two: player vs player (hot-seat) or player vs bot, always on a 10×10 map. Beasts fight on a random battlefield with mud and hills.
 **Combat has zero randomness.** What happens depends only on energy, position and unit stats.
 
 Made with fun by Patryk Motyczyński.
@@ -18,7 +18,7 @@ python main.py                   # then open http://127.0.0.1:8000 and press Sta
 python main.py --port 9000 --reload   # other port, auto-restart on code changes
 ```
 
-Requires Python 3.10+, Flask, numpy and tinygrad. Choose players (2–4), map size and an optional seed, then press **Start**.
+Requires Python 3.10+, Flask, numpy and tinygrad. Choose **Player vs Player** or **Player vs Bot** (the bot plays Player 2) and an optional seed, then press **Start**.
 Every game gets its own id in the URL (`/?game=<id>`). Refreshing the page keeps the game, and several games can run at once.
 Games live in server memory. They are lost when the server stops and expire after 2 h without activity.
 Settings: `BEASTBORN_SESSION_TTL` (seconds, default 7200) and `BEASTBORN_MAX_GAMES` (default 500).

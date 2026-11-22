@@ -1493,8 +1493,6 @@ def sample_states(records: list, count: int, channels: int):
             states.append(encoder.state_to_tensor(gsm, me))
 
     for record in reversed(records):
-        if (record.width, record.height) != (BC.AI_BOARD_SIZE, BC.AI_BOARD_SIZE) or record.num_players != 2:
-            continue
         try:
             gsm = record.new_game()
             play(gsm, (entry.to_command(gsm) for entry in record.entries))
@@ -1505,7 +1503,7 @@ def sample_states(records: list, count: int, channels: int):
     if not states:  # no recorded games: a few random ones
         rng = random.Random(1)
         for seed in range(1, 5):
-            gsm = new_game(2, seed, BC.AI_BOARD_SIZE, BC.AI_BOARD_SIZE)
+            gsm = new_game(seed)
             strategy = RandomAllFindActionStrategy(rng)
 
             def moves(gsm=gsm, strategy=strategy):

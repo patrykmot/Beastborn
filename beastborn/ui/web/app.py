@@ -71,11 +71,11 @@ def game_not_found() -> NoReturn:
     abort(404, description=C.GAME_NOT_FOUND)
 
 
-def player_names(players: int, bots: list[int]) -> list[str]:
-    """``Player 1``, ``Player 2 (Bot)``..."""
+def player_names(bots: list[int]) -> list[str]:
+    """``Player 1``, ``Player 2`` - ``Player 2 (Bot)`` for a seat the bot plays."""
     return [
         (C.BOT_NAME_TEMPLATE if index in bots else C.PLAYER_NAME_TEMPLATE).format(number=index + 1)
-        for index in range(players)
+        for index in range(C.NUM_PLAYERS)
     ]
 
 
@@ -120,10 +120,7 @@ def create_app(store: SessionStore | None = None, bot_factory: BotFactory = defa
     @app.post("/api/games")
     def create_game() -> tuple[JSON, int]:
         body: NewGameRequest = parse_body(NewGameRequest)
-        gsm: GameStateMachine = new_game(
-            body.players, seed=body.seed, width=body.size, height=body.size,
-            player_names=player_names(body.players, body.bots),
-        )
+        gsm: GameStateMachine = new_game(seed=body.seed, player_names=player_names(body.bots))
         seed: int | None = gsm.view().seed  # new_game() picks one when the request has none
         controllers: dict[int, PlayerController] = {seat: bot_factory(random.Random(seed)) for seat in body.bots}
         try:

@@ -25,6 +25,7 @@
 .sprite-xl { font-size: 72px; }
 .brand-icon { --sprite: url(/static/img/units/boss.svg); --team: #e2b830; font-size: 28px; }
 .start-art { display: flex; justify-content: center; align-items: flex-end; gap: 12px; }
+.start-vs { align-self: center; font-size: 1.25rem; }
 
 /* Board */
 #board-wrap { position: relative; width: 100%; overflow: auto; }

@@ -9,3 +9,8 @@ class Player:
     index: int
     name: str
     eliminated: bool = False
+
+
+def opponent(player: int) -> int:
+    """The other player's index: every game has exactly two players (``constant.NUM_PLAYERS``), 0 and 1."""
+    return 1 - player
