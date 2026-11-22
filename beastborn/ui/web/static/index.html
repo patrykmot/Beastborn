@@ -23,9 +23,32 @@
     <button id="btn-copy-link" class="btn btn-sm btn-outline-secondary d-none" title="Copy link to this game">
       <i class="bi bi-link-45deg"></i> Copy link
     </button>
-    <button id="btn-sound" class="btn btn-sm btn-outline-secondary" title="Sound on/off (M)" aria-pressed="true">
-      <i class="bi bi-volume-up-fill"></i>
-    </button>
+    <div class="dropdown">
+      <button id="btn-settings" class="btn btn-sm btn-outline-secondary" type="button" title="Sound settings (M: all on/off)"
+              data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+        <i class="bi bi-gear-fill"></i>
+      </button>
+      <div class="dropdown-menu dropdown-menu-end settings-menu">
+        <div class="settings-title">Sound</div>
+        <div class="setting-row">
+          <div class="form-check m-0">
+            <input class="form-check-input" type="checkbox" id="set-music-on">
+            <label class="form-check-label" for="set-music-on"><i class="bi bi-music-note-beamed"></i> Music</label>
+          </div>
+          <input type="range" class="form-range" id="set-music-vol" min="0" max="100" step="5" aria-label="Music volume">
+          <span class="setting-val" id="set-music-val"></span>
+        </div>
+        <div class="setting-row">
+          <div class="form-check m-0">
+            <input class="form-check-input" type="checkbox" id="set-sfx-on">
+            <label class="form-check-label" for="set-sfx-on"><i class="bi bi-volume-up-fill"></i> Effects</label>
+          </div>
+          <input type="range" class="form-range" id="set-sfx-vol" min="0" max="100" step="5" aria-label="Effects volume">
+          <span class="setting-val" id="set-sfx-val"></span>
+        </div>
+        <div class="settings-hint">M: all sound on / off · saved in this browser</div>
+      </div>
+    </div>
     <button id="btn-new-game" class="btn btn-sm btn-success"><i class="bi bi-plus-lg"></i> New game</button>
   </div>
 </nav>

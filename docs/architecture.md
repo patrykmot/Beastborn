@@ -171,8 +171,10 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     old board (walk with footsteps, arrow or lunge, hurt / death pose, floating `-4 HP`, `-2 Venom`, `-3 EN`), then
     draws the new state. A page reload only remembers `seq`, so nothing is replayed.
   - Sound: ZzFX makes every effect in code (no audio files); `vendor/zzfx/ZzFX.js` is imported on the first click or
-    key, which also starts the Web Audio context. The speaker button in the navbar (or M) mutes it; the choice is
-    kept in `localStorage`. Recorded sounds can be added later in `Sound`'s `FILES` (HTML5 `Audio`).
+    key, which also starts the Web Audio context. Music: `music/intro.m4a` on the start screen, `music/fight.m4a`
+    in a game, looped HTML5 `Audio` that fades between tracks; it starts on the first click or key (browsers block
+    it before) and pauses while the tab is hidden. The gear menu in the navbar switches music and effects on / off
+    and sets their volumes (M: all on / off); the settings are kept in `localStorage` (`beastborn.audio`).
 
 ## Bots (`beastborn/control`)
 

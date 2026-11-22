@@ -222,6 +222,15 @@ def test_index_and_all_referenced_static_files_exist(client):
         assert client.get(f"/static/{rel}").status_code == 200, rel
 
 
+def test_music_tracks_are_served(client):
+    js = (STATIC_DIR / "js" / "beastborn.js").read_text(encoding="utf-8")
+    tracks = re.findall(r'"/static/(music/[a-z_]+\.m4a)"', js)
+    assert sorted(tracks) == ["music/fight.m4a", "music/intro.m4a"]
+    for rel in tracks:
+        assert (STATIC_DIR / rel).is_file(), rel
+        assert client.get(f"/static/{rel}").status_code == 200, rel
+
+
 def test_index_shows_name_and_version(client):
     from beastborn.constant import GAME_NAME, GAME_TITLE, GAME_VERSION
 

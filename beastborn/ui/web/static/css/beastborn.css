@@ -417,7 +417,29 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 #log { flex: 1 1 0; min-height: 0; overflow-y: auto; }
 #log .list-group-item { padding: 2px 12px; border: 0; }
 #log .turn-line { color: var(--bs-secondary-color); font: 700 0.72rem / 1.6 var(--px-font); padding-top: 6px; }
-#btn-sound.muted { color: var(--bs-secondary-color); }
+#btn-settings.muted { color: var(--bs-secondary-color); }
+
+/* ------------------------------------------------------------------ settings menu (navbar dropdown) */
+.settings-menu {
+  --bs-dropdown-bg: #1a1d24;
+  --bs-dropdown-border-color: #3c4350;
+  width: 290px;
+  padding: 10px 12px;
+  border-width: 2px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px var(--ink), 0 6px 0 rgb(0 0 0 / 0.4);
+}
+.settings-title { font: 700 0.72rem / 1.6 var(--px-font); text-transform: uppercase; color: var(--bs-secondary-color); }
+.setting-row { display: grid; grid-template-columns: 6.5rem 1fr 2rem; align-items: center; gap: 8px; padding: 4px 0; }
+.setting-row .form-check-label { white-space: nowrap; }
+.setting-row .form-check-input { border-radius: 1px; border-width: 2px; }
+.setting-val { font: 700 0.75rem / 1 var(--px-font); text-align: right; }
+.settings-menu .form-range::-webkit-slider-thumb { border-radius: 0; box-shadow: 0 0 0 2px var(--ink); }
+.settings-menu .form-range::-moz-range-thumb { border-radius: 0; box-shadow: 0 0 0 2px var(--ink); }
+.settings-menu .form-range::-webkit-slider-runnable-track { border-radius: 0; }
+.settings-menu .form-range::-moz-range-track { border-radius: 0; }
+.settings-menu .form-range:disabled { opacity: 0.4; }
+.settings-hint { margin-top: 4px; font-size: 0.72rem; color: var(--bs-secondary-color); }
 
 /* ------------------------------------------------------------------ #fx: effects over the board (survive redraws) */
 #fx { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 10; }

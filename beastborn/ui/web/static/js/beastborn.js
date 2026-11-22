@@ -10,7 +10,9 @@
  *
  * Sprites: a unit type listed in img/units/sheets/sheets.json is drawn from its PNG sprite sheet (rows idle, attack,
  * hurt). Every other type is drawn from its SVG icon, turned into a small pixel sprite in a canvas (Pixels below),
- * so the game renders cleanly before any sheet exists. Sound: ZzFX (vendor/zzfx), loaded on the first click or key.
+ * so the game renders cleanly before any sheet exists. Sound: ZzFX (vendor/zzfx), loaded on the first click or key;
+ * music: music/intro.m4a (start screen) and music/fight.m4a (game), looped. The gear menu in the navbar sets both
+ * (on / off, volume); the choice is kept in localStorage.
  */
 $(function () {
   "use strict";
@@ -42,11 +44,41 @@ $(function () {
     set(name, value) { try { window.localStorage.setItem(name, value); } catch (err) { /* private mode */ } },
   };
 
-  // ------------------------------------------------------------------ sound (ZzFX, procedural: no audio files)
+  // ------------------------------------------------------------------ audio settings (kept in localStorage)
+  /** Music and sound effects: each can be switched on / off and has a volume 0-100. */
+  const Settings = (() => {
+    const KEY = "beastborn.audio";
+    const CHANNELS = ["music", "sfx"];
+    const DEFAULT_VOLUME = 50;
+    let saved = null;
+    try { saved = JSON.parse(store.get(KEY) || "null"); } catch (err) { saved = null; }
+    const values = {};
+    for (const channel of CHANNELS) {
+      const s = (saved && saved[channel]) || {};
+      const volume = Number(s.volume);
+      values[channel] = {
+        on: typeof s.on === "boolean" ? s.on : true,
+        volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : DEFAULT_VOLUME,
+      };
+    }
+    if (!saved && store.get("beastborn.muted") === "1") values.sfx.on = false;  // the old sound on / off switch
+    const listeners = [];
+    return {
+      CHANNELS,
+      get: (channel) => ({ ...values[channel] }),
+      /** 0..1; 0 when the channel is switched off. */
+      level: (channel) => (values[channel].on ? values[channel].volume / 100 : 0),
+      set(channel, patch) {
+        Object.assign(values[channel], patch);
+        store.set(KEY, JSON.stringify(values));
+        listeners.forEach((listener) => listener(channel));
+      },
+      onChange: (listener) => listeners.push(listener),
+    };
+  })();
+
+  // ------------------------------------------------------------------ sound effects (ZzFX, procedural: no audio files)
   const Sound = (() => {
-    const KEY = "beastborn.muted";
-    // ZzFX parameters: volume, randomness, frequency, attack, sustain, release, shape, shapeCurve, slide, deltaSlide,
-    // pitchJump, pitchJumpTime, repeatTime, noise, modulation, bitCrush, delay, sustainVolume, decay, tremolo, filter
     const SFX = {
       blip: [0.35, 0, 880, 0, 0.02, 0.04, 1],
       select: [0.3, 0, 520, 0, 0.03, 0.07, 1, 1, 0, 0, 260, 0.04],
@@ -61,9 +93,7 @@ $(function () {
       win: [0.5, 0, 392, 0.02, 0.24, 0.35, 1, 1, 0, 0, 196, 0.12, 0.12],
       lose: [0.5, 0, 330, 0.02, 0.3, 0.4, 1, 1, -2, 0, -110, 0.15],
     };
-    // Recorded sounds, if any are added later: name -> URL of an .ogg / .mp3 (played with HTML5 Audio instead)
-    const FILES = {};
-    let muted = store.get(KEY) === "1";
+    const MASTER = 0.5;  // ZzFX volume at 100%
     let engine = null;   // ZZFX once loaded
     let loading = null;
 
@@ -73,7 +103,6 @@ $(function () {
       loading = import("/static/vendor/zzfx/ZzFX.js")
         .then((module) => {
           engine = module.ZZFX;
-          engine.volume = 0.25;
           return engine.audioContext.resume();
         })
         .catch((err) => console.warn("sound unavailable", err));
@@ -81,37 +110,119 @@ $(function () {
     }
 
     function play(name, volume = 1) {
-      if (muted) return;
-      if (FILES[name]) {
-        try {
-          const audio = new Audio(FILES[name]);
-          audio.volume = Math.min(1, volume);
-          audio.play().catch(() => {});
-        } catch (err) { /* ignore */ }
-        return;
-      }
+      const level = Settings.level("sfx");
+      if (level === 0) return;
       if (!engine) {
         if (loading) loading.then(() => engine && play(name, volume));
         return;
       }
       try {
+        engine.volume = MASTER * level;
         engine.playSamples([engine.buildSamples(...SFX[name])], volume);
       } catch (err) { /* a sound must never break the game */ }
     }
 
-    function setMuted(value) {
-      muted = value;
-      store.set(KEY, value ? "1" : "0");
-      $("#btn-sound")
-        .toggleClass("muted", value)
-        .attr("aria-pressed", String(!value))
-        .html(`<i class="bi ${value ? "bi-volume-mute-fill" : "bi-volume-up-fill"}"></i>`);
+    return { play, unlock };
+  })();
+
+  // ------------------------------------------------------------------ music (looped tracks, HTML5 Audio)
+  /** intro.m4a on the start screen, fight.m4a in a game; tracks fade into each other. */
+  const Music = (() => {
+    const TRACKS = { intro: "/static/music/intro.m4a", fight: "/static/music/fight.m4a" };
+    const FADE_MS = 700;
+    const players = {};      // track name -> Audio, made when first needed
+    const fades = new Map(); // Audio -> interval id
+    let current = null;      // the track that should play now
+    let unlocked = false;    // browsers allow playing only after the first click or key
+
+    function player(name) {
+      if (!players[name]) {
+        const audio = new Audio(TRACKS[name]);
+        audio.loop = true;
+        audio.preload = "auto";
+        audio.volume = 0;
+        players[name] = audio;
+      }
+      return players[name];
     }
 
-    setMuted(muted);
-    $(document).one("pointerdown keydown", unlock);
-    return { play, unlock, toggle: () => { setMuted(!muted); play("blip"); }, get muted() { return muted; } };
+    function fadeTo(audio, target, ms, then) {
+      clearInterval(fades.get(audio));
+      fades.delete(audio);
+      const from = audio.volume, start = performance.now();
+      const stepTo = (t) => { audio.volume = Math.max(0, Math.min(1, from + (target - from) * t)); };
+      if (ms <= 0) { stepTo(1); if (then) then(); return; }
+      const id = setInterval(() => {
+        const t = Math.min(1, (performance.now() - start) / ms);
+        stepTo(t);
+        if (t >= 1) {
+          clearInterval(id);
+          fades.delete(audio);
+          if (then) then();
+        }
+      }, 40);
+      fades.set(audio, id);
+    }
+
+    /** Plays what should play now at the set volume, fades out the rest. */
+    function sync(ms = FADE_MS) {
+      const level = Settings.level("music");
+      const audible = unlocked && level > 0 && !document.hidden;
+      for (const [name, audio] of Object.entries(players)) {
+        if ((name !== current || !audible) && !audio.paused) fadeTo(audio, 0, ms, () => audio.pause());
+      }
+      if (!current || !audible) return;
+      const audio = player(current);
+      if (audio.paused) {
+        audio.volume = 0;
+        audio.play().catch((err) => console.warn("music blocked", err));
+      }
+      fadeTo(audio, level, ms);
+    }
+
+    return {
+      play(name) { if (current !== name) { current = name; sync(); } },
+      unlock() { if (!unlocked) { unlocked = true; sync(); } },
+      sync,
+    };
   })();
+
+  // ------------------------------------------------------------------ settings menu (navbar, every screen)
+  function renderSettings() {
+    for (const channel of Settings.CHANNELS) {
+      const { on, volume } = Settings.get(channel);
+      $(`#set-${channel}-on`).prop("checked", on);
+      $(`#set-${channel}-vol`).val(volume).prop("disabled", !on);
+      $(`#set-${channel}-val`).text(volume);
+    }
+    const silent = Settings.level("music") === 0 && Settings.level("sfx") === 0;
+    $("#btn-settings").toggleClass("muted", silent)
+      .html(`<i class="bi ${silent ? "bi-volume-mute-fill" : "bi-gear-fill"}"></i>`);
+  }
+
+  Settings.onChange((channel) => {
+    renderSettings();
+    if (channel === "music") Music.sync(150);
+  });
+  for (const channel of Settings.CHANNELS) {
+    $(`#set-${channel}-on`).on("change", function () {
+      Settings.set(channel, { on: this.checked });
+      if (channel === "sfx") Sound.play("blip");
+    });
+    $(`#set-${channel}-vol`).on("input", function () { Settings.set(channel, { volume: Number(this.value) }); });
+  }
+  $("#set-sfx-vol").on("change", () => Sound.play("blip"));  // hear the new level on release
+
+  /** M: everything off, or (when all is off) everything back on. */
+  function toggleAllSound() {
+    const anyOn = Settings.CHANNELS.some((channel) => Settings.get(channel).on);
+    Settings.CHANNELS.forEach((channel) => Settings.set(channel, { on: !anyOn }));
+    if (!anyOn) Sound.play("blip");
+  }
+
+  renderSettings();
+  $(document).one("pointerdown keydown", () => { Sound.unlock(); Music.unlock(); });
+  $(document).on("visibilitychange", () => Music.sync(200));  // silent while the tab is hidden
 
   // ------------------------------------------------------------------ pixel sprites
   /** Unit sprites: PNG sheets from sheets.json, else the SVG icon drawn as a pixel sprite (data URL). */
@@ -321,6 +432,7 @@ $(function () {
   function showScreen(inGame) {
     $("#start-screen").toggleClass("d-none", inGame);
     $("#game-screen, #game-badge, #btn-copy-link").toggleClass("d-none", !inGame);
+    Music.play(inGame ? "fight" : "intro");
   }
 
   function showStart() {
@@ -940,7 +1052,6 @@ $(function () {
   $("#btn-new-game").on("click", () => { Sound.play("blip"); showStart(); });
   $("#btn-modal-new-game").on("click", () => { gameOverModal.hide(); showStart(); });
   $("#btn-end-turn").on("click", () => sendIntent({ type: "end_turn" }));
-  $("#btn-sound").on("click", () => { Sound.unlock(); Sound.toggle(); });
   $("#btn-copy-link").on("click", () => {
     navigator.clipboard.writeText(location.href)
       .then(() => toast("Link copied - open it anywhere to continue this game.", "success"))
@@ -957,7 +1068,7 @@ $(function () {
 
   $(document).on("keydown", (e) => {
     if ($(e.target).is("input, select, textarea") || $(".modal.show").length) return;
-    if (e.key === "m" || e.key === "M") { Sound.unlock(); Sound.toggle(); return; }
+    if (e.key === "m" || e.key === "M") { toggleAllSound(); return; }
     if (!state || state.watching) return;
     if (["e", "E", " "].includes(e.key)) { e.preventDefault(); sendIntent({ type: "end_turn" }); }
   });

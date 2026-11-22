@@ -94,7 +94,7 @@ variable. The AI tests need it too; the rest of the game does not. Details: `doc
 | Move + attack | Left click an enemy with an orange reticle: the unit walks to the marked tile, then attacks (hover shows the path, move cost and damage) |
 | Preview | Hover: path + move cost, or exact damage on a target; a tooltip next to the tile shows terrain, unit and hit preview |
 | End turn (the unit waits, the next unit acts) | E / Space / button |
-| Sound on / off | M / speaker button (remembered in the browser) |
+| Music / effects | Gear button: on / off and volume for each (remembered in the browser); M: all sound on / off |
 
 ## Project layout
 
@@ -133,3 +133,5 @@ Icons by Delapouite, Lorc & Sbed from [game-icons.net](https://game-icons.net) (
 jQuery, Bootstrap and Bootstrap Icons (MIT). See `beastborn/ui/web/static/CREDITS.md`.
 
 See [docs/architecture.md](docs/architecture.md) for how to swap the rules or the UI.
+
+Music from https://suno.com/song/fb10f16a-0556-42f9-891b-bd7f930c8daa?sh=eWH9OwrQMnj4DoGS and https://suno.com/song/16c670d4-c8c3-4f61-b53d-6cbd05519d0c?sh=SRSmE8KxfvxHQYEI
