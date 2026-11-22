@@ -58,7 +58,7 @@ def test_attacks_are_listed_for_animation():
     state = render("x", ui)
     assert state["actions"] == {"seq": 1, "steps": [{
         "kind": "attack", "seq": 1, "attacker_id": 1, "target_id": 2, "attacker_type": ARCHER.key, "owner": 0,
-        "from": [0, 0], "to": [2, 0], "ranged": True, "damage": damage, "killed": False,
+        "from": [0, 0], "to": [2, 0], "ranged": True, "damage": damage, "killed": False, "energy": ARCHER.en_atk,
     }]}
     assert next(u for u in state["units"] if u["id"] == 1)["move_penalty"] == ARCHER.move_penalty
     assert state["log"][-1].startswith(f"P1 Archer shot P2 Soldier for {damage}")
@@ -91,8 +91,25 @@ def test_targets_after_a_move_carry_the_move_and_the_walk_is_animated():
     }]
     ui.handle(ClickTile(Position(3, 1)))  # walks to (2,1), then hits
     walk, attack = render("x", ui)["actions"]["steps"]  # in order: the walk, then the hit
-    assert walk == {"kind": "move", "seq": 3, "unit_id": 2, "owner": 0, "path": [[0, 1], [1, 1], [2, 1]]}
+    assert walk == {"kind": "move", "seq": 3, "unit_id": 2, "owner": 0, "path": [[0, 1], [1, 1], [2, 1]],
+                    "cost": 2 * C.EN_NT}
     assert (attack["kind"], attack["seq"], attack["from"], attack["to"]) == ("attack", 3, [2, 1], [3, 1])
+
+
+def test_effect_ticks_are_listed_for_combat_text():
+    from beastborn.domain import Board
+    from beastborn.game import custom_game
+    from beastborn.ui.interface import EndTurn
+    from tests.conftest import KING, SOLDIER
+
+    board = Board.from_strings([".....", ".....", "....."])
+    gsm = custom_game(board, [(0, KING, (0, 0)), (1, KING, (4, 2)), (1, SOLDIER, (3, 1))])
+    gsm._state.units[2].effects = (StatusEffect(EffectKind.VENOM, 2, 3),)  # P2's King is poisoned
+    ui = Interaction(gsm)
+    ui.handle(EndTurn())  # P1's King waits: P2's King starts its turn and the Venom ticks
+    ticks = [step for step in render("x", ui)["actions"]["steps"] if step["kind"] == "tick"]
+    assert ticks == [{"kind": "tick", "seq": 1, "unit_id": 2, "owner": 1, "effect": "venom", "amount": 2,
+                      "at": [4, 2], "killed": False}]
 
 
 def test_bot_fields_and_speech_step():

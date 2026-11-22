@@ -12,7 +12,7 @@ from beastborn.engine.results import AttackResult
 from beastborn.game.attack_plan import AttackPlan
 from beastborn.game.pathfinding import PathInfo
 from beastborn.game.view import GameView, UnitView
-from beastborn.ui.interaction import AttackAnimation, BotSpeech, Interaction, MoveAnimation, Step
+from beastborn.ui.interaction import AttackAnimation, BotSpeech, EffectAnimation, Interaction, MoveAnimation, Step
 
 JSON = dict[str, Any]
 
@@ -117,7 +117,11 @@ def _step_json(a: Step) -> JSON:
     if isinstance(a, BotSpeech):
         return {"kind": "say", "seq": a.seq, "player": a.player, "unit_id": a.unit_id, "text": a.text}
     if isinstance(a, MoveAnimation):
-        return {"kind": "move", "seq": a.seq, "unit_id": a.unit_id, "owner": a.owner, "path": [_xy(p) for p in a.path]}
+        return {"kind": "move", "seq": a.seq, "unit_id": a.unit_id, "owner": a.owner, "path": [_xy(p) for p in a.path],
+                "cost": a.cost}
+    if isinstance(a, EffectAnimation):
+        return {"kind": "tick", "seq": a.seq, "unit_id": a.unit_id, "owner": a.owner, "effect": a.kind,
+                "amount": a.amount, "at": _xy(a.tile), "killed": a.killed}
     return {
         "kind": "attack",
         "seq": a.seq,
@@ -130,4 +134,5 @@ def _step_json(a: Step) -> JSON:
         "ranged": a.ranged,
         "damage": a.damage,
         "killed": a.killed,
+        "energy": a.energy,
     }

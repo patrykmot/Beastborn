@@ -28,6 +28,7 @@ class MoveAnimation:
     unit_id: int
     owner: int
     path: tuple[Position, ...]
+    cost: int = 0  # energy the move used
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,20 @@ class AttackAnimation:
     ranged: bool
     damage: int
     killed: bool
+    energy: int = 0  # energy the attack used (the attacker's en_atk)
+
+
+@dataclass(frozen=True)
+class EffectAnimation:
+    """A status effect ticked at the start of a unit's turn (e.g. Venom damage), for floating combat text."""
+
+    seq: int  # number of the command during which it ticked
+    unit_id: int
+    owner: int
+    kind: str  # EffectKind value, e.g. "venom"
+    amount: int
+    tile: Position
+    killed: bool
 
 
 @dataclass(frozen=True)
@@ -56,7 +71,7 @@ class BotSpeech:
     text: str
 
 
-Step = MoveAnimation | AttackAnimation | BotSpeech
+Step = MoveAnimation | AttackAnimation | EffectAnimation | BotSpeech
 
 
 class Interaction:
@@ -239,9 +254,16 @@ class Interaction:
         for event in events:
             if isinstance(event, ev.UnitMoved):
                 owner: int = after.unit(event.unit_id).owner  # a move never kills, so the unit is still there
-                self.last_actions.append(MoveAnimation(self.action_seq, event.unit_id, owner, event.path))
+                self.last_actions.append(MoveAnimation(self.action_seq, event.unit_id, owner, event.path, event.cost))
             if isinstance(event, ev.UnitAttacked):
                 self.last_actions.append(self._animation(event, before))
+            if isinstance(event, ev.EffectTicked):
+                ticked: UnitView | None = before.unit(event.unit_id) or after.unit(event.unit_id)
+                if ticked is not None:
+                    self.last_actions.append(EffectAnimation(
+                        self.action_seq, ticked.id, ticked.owner, event.kind.value, event.amount, ticked.position,
+                        event.hp_after <= 0,
+                    ))
             line: str | None = describe(event, before, after)
             if line:
                 self.log.append(line)
@@ -261,6 +283,7 @@ class Interaction:
             ranged=event.result.ranged,
             damage=event.result.damage,
             killed=event.target_hp_after <= 0,
+            energy=attacker.stats.en_atk,
         )
 
 

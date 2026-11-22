@@ -28,3 +28,13 @@ The page footer shows the attribution: "Icons by Delapouite, Lorc & Sbed — gam
 | `vendor/jquery/jquery-3.7.1.min.js` | [jQuery](https://jquery.com) 3.7.1 (MIT) |
 | `vendor/bootstrap/*` | [Bootstrap](https://getbootstrap.com) 5.3.3 (MIT) |
 | `vendor/bootstrap-icons/*` | [Bootstrap Icons](https://icons.getbootstrap.com) 1.11.3 (MIT) |
+| `vendor/zzfx/ZzFX.js` | [ZzFX](https://github.com/KilledByAPixel/ZzFX) 1.4.0 by Frank Force (MIT): the procedural sound effects |
+
+## Font: Silkscreen (SIL Open Font License 1.1)
+
+`vendor/silkscreen/*.woff2`: [Silkscreen](https://fonts.google.com/specimen/Silkscreen) by Jason Kottke, the Google Font
+as packaged in `@fontsource/silkscreen@5.3.0`. Licence text: `vendor/silkscreen/OFL.txt`.
+
+## Pixel-art terrain
+
+`img/terrain/px/*.png`: drawn for Beastborn by `tools/make_pixel_tiles.py` (same licence as the game).

@@ -90,10 +90,11 @@ variable. The AI tests need it too; the rest of the game does not. Details: `doc
 |---|---|
 | Active unit | Chosen by the game (yellow frame, shown under "Active unit") |
 | Move | Left click a highlighted tile (number = EN cost) |
-| Attack | Left click an enemy with a red frame (hover shows exact damage). Arrows and melee hits are animated |
-| Move + attack | Left click an enemy with a dashed red frame: the unit walks to the marked tile, then attacks (hover shows the path, move cost and damage) |
-| Preview | Hover: path + move cost, or exact damage on a target |
+| Attack | Left click an enemy with a red reticle (hover shows exact damage). Arrows and melee hits are animated |
+| Move + attack | Left click an enemy with an orange reticle: the unit walks to the marked tile, then attacks (hover shows the path, move cost and damage) |
+| Preview | Hover: path + move cost, or exact damage on a target; a tooltip next to the tile shows terrain, unit and hit preview |
 | End turn (the unit waits, the next unit acts) | E / Space / button |
+| Sound on / off | M / speaker button (remembered in the browser) |
 
 ## Project layout
 

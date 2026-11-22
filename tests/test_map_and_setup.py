@@ -69,6 +69,14 @@ def test_generated_board_rules(seed):
             assert board.tile(pos).terrain is TerrainType.GRASS and board.tile(pos).elevation == 0
 
 
+@pytest.mark.parametrize("seed", range(200))
+def test_mud_is_never_high_ground(seed):
+    board = generate_board(random.Random(seed))
+    for pos in board.positions():
+        if board.tile(pos).terrain is TerrainType.MUD:
+            assert board.tile(pos).elevation == 0, pos
+
+
 def test_maps_have_hills_and_mud():
     tiles = [generate_board(random.Random(s)) for s in range(10)]
     all_tiles = [b.tile(p) for b in tiles for p in b.positions()]

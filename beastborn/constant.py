@@ -225,6 +225,8 @@ JQUERY_VERSION: Final[str] = "3.7.1"
 BOOTSTRAP_VERSION: Final[str] = "5.3.3"
 BOOTSTRAP_ICONS_VERSION: Final[str] = "1.11.3"
 GAME_ICONS_VERSION: Final[str] = "1.2.4"
+ZZFX_VERSION: Final[str] = "1.4.0"
+SILKSCREEN_VERSION: Final[str] = "5.3.0"  # @fontsource/silkscreen (the Google Font, SIL OFL 1.1)
 
 # target file (relative to STATIC_DIR) -> download URL
 VENDOR_FILES: Final[Mapping[str, str]] = MappingProxyType({
@@ -237,6 +239,13 @@ VENDOR_FILES: Final[Mapping[str, str]] = MappingProxyType({
         f"{CDN}/bootstrap-icons@{BOOTSTRAP_ICONS_VERSION}/font/fonts/bootstrap-icons.woff2",
     "vendor/bootstrap-icons/fonts/bootstrap-icons.woff":
         f"{CDN}/bootstrap-icons@{BOOTSTRAP_ICONS_VERSION}/font/fonts/bootstrap-icons.woff",
+    "vendor/zzfx/ZzFX.js": f"{CDN}/zzfx@{ZZFX_VERSION}/ZzFX.js",
+    **{
+        f"vendor/silkscreen/silkscreen-latin-{weight}-normal.woff2":
+            f"{CDN}/@fontsource/silkscreen@{SILKSCREEN_VERSION}/files/silkscreen-latin-{weight}-normal.woff2"
+        for weight in (400, 700)
+    },
+    "vendor/silkscreen/OFL.txt": f"{CDN}/@fontsource/silkscreen@{SILKSCREEN_VERSION}/LICENSE",
 })
 GAME_ICONS_JSON: Final[str] = f"{CDN}/@iconify-json/game-icons@{GAME_ICONS_VERSION}/icons.json"
 GAME_ICONS_DEFAULT_SIZE: Final[int] = 512

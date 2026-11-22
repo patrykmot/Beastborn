@@ -1,0 +1,4 @@
+{
+  "_format": "Optional pixel-art sprite sheets. One entry per unit key: {\"file\": \"boss.png\", \"frame\": 32, \"idle\": 4, \"attack\": 4, \"hurt\": 2}. The PNG lies in this folder; frames are frame x frame px, drawn facing right, in three rows: idle (row 0), attack (row 1), hurt (row 2); the numbers are the frame counts of each row (at least 1). A unit without an entry is drawn from img/units/<key>.svg as a built-in pixel sprite. Keys starting with _ are ignored.",
+  "_example": {"file": "boss.png", "frame": 32, "idle": 4, "attack": 4, "hurt": 2}
+}

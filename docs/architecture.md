@@ -146,12 +146,33 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     `bot-step`, animating each turn, until a human is to move) and `players[i].bot`. `actions.steps` can hold a
     `{"kind": "say", "seq", "player", "unit_id", "text"}` step after a bot turn: the browser shows it as a speech
     bubble over the bot's unit (and the log has the line).
-- `static/`: `index.html`, `css/beastborn.css`, `js/beastborn.js` (jQuery), the icons in `img/` and the vendored libraries in `vendor/`.
-  - The browser redraws the whole board from every state response.
-  - Hover previews (path, cost, damage) come from the last state, so they need no requests.
-    Each entry of `targets` has `move: null` (in range) or `{x, y, cost, path}` (moves there first).
-  - Animations: the state has `actions: {seq, steps: [...]}`. `steps` holds only the moves and attacks since the last intent, in the order they happened (a move + attack is a move step, then an attack step; more if bots played). A move step (`kind: "move"`) has the path; an attack step (`kind: "attack"`) has from/to tile, ranged, damage and killed. `Interaction` keeps just these small records (`MoveAnimation`, `AttackAnimation`), not game snapshots, and clears them on the next intent. The browser plays steps newer than the last `seq` it saw (the unit walks its path, an arrow for ranged units, a lunge for melee) on the old board, then draws the new state. A page reload only remembers `seq`, so nothing is replayed.
-  - A unit's picture is `img/units/<unit key>.svg`. A unit type without a picture shows its letter `code`.
+- `static/`: `index.html`, `css/beastborn.css`, `js/beastborn.js` (jQuery), the pictures in `img/` and the vendored
+  libraries in `vendor/` (Bootstrap, jQuery, Bootstrap Icons, ZzFX, the Silkscreen pixel font).
+  - The browser redraws the whole board from every state response. Tiles snap to 32 / 48 / 64 px so the 16x16 pixel
+    textures (`img/terrain/px/`, drawn by `tools/make_pixel_tiles.py`) scale cleanly (`image-rendering: pixelated`).
+    Raised tiles move up by one `--lift` per level and show a cliff face below them (faux 3D).
+  - Units: `.unit > .pedestal` (team-coloured ring) + `.actor` (lunges) `> .pose` (idle bob, attack, hurt, death:
+    CSS `steps()` animations; the idle bob is out of phase between units) `> .body` (the sprite; `.face-left` flips
+    it, remembered per unit across redraws). A unit type listed in `img/units/sheets/sheets.json` is drawn from its
+    PNG sprite sheet (frames facing right, rows idle / attack / hurt, frame counts in the JSON; team colour as a
+    1 px outline). Every other type is drawn from `img/units/<unit key>.svg`, turned into a 24x24 pixel sprite in a
+    canvas (team-tinted, outlined); a type without a picture shows its letter `code`. Missing sheet files fall back
+    to the built-in sprite, so the board always renders.
+  - Hover previews come from the last state, so they need no requests: the path with its cost, a red reticle on
+    enemies in range (orange dashed: after a move), the damage over the target and a floating tooltip (terrain,
+    move cost, unit, hit preview with the formula). Each entry of `targets` has `move: null` (in range) or
+    `{x, y, cost, path}` (moves there first).
+  - Animations: the state has `actions: {seq, steps: [...]}`. `steps` holds only what happened since the last
+    intent, in order (a move + attack is a move step, then an attack step; more if bots played):
+    `move` (path, `cost` in EN), `attack` (from / to tile, ranged, damage, killed, `energy` spent), `tick` (a status
+    effect at a unit's turn start: `effect`, `amount`, tile `at`, killed) and `say` (bot speech). `Interaction` keeps
+    just these small records (`MoveAnimation`, `AttackAnimation`, `EffectAnimation`, `BotSpeech`), not game
+    snapshots, and clears them on the next intent. The browser plays steps newer than the last `seq` it saw on the
+    old board (walk with footsteps, arrow or lunge, hurt / death pose, floating `-4 HP`, `-2 Venom`, `-3 EN`), then
+    draws the new state. A page reload only remembers `seq`, so nothing is replayed.
+  - Sound: ZzFX makes every effect in code (no audio files); `vendor/zzfx/ZzFX.js` is imported on the first click or
+    key, which also starts the Web Audio context. The speaker button in the navbar (or M) mutes it; the choice is
+    kept in `localStorage`. Recorded sounds can be added later in `Sound`'s `FILES` (HTML5 `Audio`).
 
 ## Bots (`beastborn/control`)
 

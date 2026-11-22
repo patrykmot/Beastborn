@@ -45,8 +45,7 @@ def generate_board(rng: random.Random) -> Board:
     elevation: Grid = [[0] * w for _ in range(h)]
 
     protected: set[Position] = set()
-    # All four corners stay flat grass, not only the two spawn corners: this keeps the map of every seed exactly as
-    # it was when 3-4 player games existed, so recorded games (.bgn) and the AI's training data still replay.
+    # All four corners stay flat grass, not only the two spawn corners (as when 3-4 player games existed).
     for corner in _all_corners():
         protected |= spawn_zone(corner)
     free: list[Position] = [Position(x, y) for y in range(h) for x in range(w) if Position(x, y) not in protected]
@@ -73,6 +72,12 @@ def generate_board(rng: random.Random) -> Board:
     for p in protected:
         terrain[p.y][p.x] = TerrainType.GRASS
         elevation[p.y][p.x] = 0
+
+    # Mud is never high ground: always level 0 (smoothing below only lowers tiles, so it stays 0).
+    for y in range(h):
+        for x in range(w):
+            if terrain[y][x] is TerrainType.MUD:
+                elevation[y][x] = 0
 
     for row in elevation:
         for x, value in enumerate(row):

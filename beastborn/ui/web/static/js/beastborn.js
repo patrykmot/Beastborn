@@ -1,12 +1,16 @@
-/* Beastborn web client (jQuery + Bootstrap).
+/* Beastborn web client (jQuery + Bootstrap), pixel-art edition.
  *
  * The server owns all game state, including which unit acts now (the game picks it, players
  * cannot). This file only sends intents, draws the state JSON it gets back, shows hover
- * previews from that state and animates new moves and attacks before drawing the new state.
+ * previews from that state and animates new moves, attacks and status ticks before drawing the new state.
  *
  * WatchState (state.watching): a bot plays. The board takes no input; the page asks the server for one
  * bot unit turn at a time (bot-step), animates it, shows what the bot says, and repeats until a human
  * is to move. Only "New game" (and "Copy link") work meanwhile.
+ *
+ * Sprites: a unit type listed in img/units/sheets/sheets.json is drawn from its PNG sprite sheet (rows idle, attack,
+ * hurt). Every other type is drawn from its SVG icon, turned into a small pixel sprite in a canvas (Pixels below),
+ * so the game renders cleanly before any sheet exists. Sound: ZzFX (vendor/zzfx), loaded on the first click or key.
  */
 $(function () {
   "use strict";
@@ -14,22 +18,211 @@ $(function () {
   console.info(document.title);
 
   const PLAYER_COLORS = ["#d6483f", "#3e7cde"];  // Player 1, Player 2
-  const SPRITES = new Set(["boss", "big_rat", "peasant", "archer"]);
-  const MIN_TILE = 28, MAX_TILE = 64;
+  const SPRITES = new Set(["boss", "big_rat", "peasant", "archer"]);  // types with an SVG in img/units
+  const MIN_TILE = 28, MAX_TILE = 64, TILE_STEP = 16;  // tiles snap to multiples of 16 px: crisp 16x16 textures
   const BOT_SEAT = 1;        // "Player vs Bot": the bot plays Player 2, the human moves first
+  const IDLE_MS = 1200;      // one idle bob (CSS idle-bob)
 
   let state = null;          // last state from the server
   let busy = false;          // a request is in flight
   let hover = null;          // {x, y} of the tile under the mouse
   let gameOverShown = null;  // game id for which the modal was already shown
-  let seenSeq = 0;           // last action already shown; only newer moves and attacks are animated
+  let seenSeq = 0;           // last action already shown; only newer steps are animated
   let watchXhr = null;       // the bot-step request in flight (WatchState)
   let generation = 0;        // bumped on every new / loaded game: late responses of an old game are dropped
   let watchFailed = false;   // a bot-step failed: show a "Continue" button instead of the spinner
+  let lastActiveUnit = null; // to play a sound when a human's unit gets its turn
+  const facing = new Map();  // unit id -> true when it looks left (kept across redraws)
   const WATCH_PAUSE_MS = 350; // short breath between two bot turns
   const gameOverModal = new bootstrap.Modal("#game-over-modal");
 
-  // API
+  // ------------------------------------------------------------------ storage (may be missing or throw)
+  const store = {
+    get(name) { try { return window.localStorage.getItem(name); } catch (err) { return null; } },
+    set(name, value) { try { window.localStorage.setItem(name, value); } catch (err) { /* private mode */ } },
+  };
+
+  // ------------------------------------------------------------------ sound (ZzFX, procedural: no audio files)
+  const Sound = (() => {
+    const KEY = "beastborn.muted";
+    // ZzFX parameters: volume, randomness, frequency, attack, sustain, release, shape, shapeCurve, slide, deltaSlide,
+    // pitchJump, pitchJumpTime, repeatTime, noise, modulation, bitCrush, delay, sustainVolume, decay, tremolo, filter
+    const SFX = {
+      blip: [0.35, 0, 880, 0, 0.02, 0.04, 1],
+      select: [0.3, 0, 520, 0, 0.03, 0.07, 1, 1, 0, 0, 260, 0.04],
+      step: [0.22, 0.2, 70, 0.005, 0.01, 0.04, 4, 2, 0, 0, 0, 0, 0, 2],
+      swing: [0.45, 0.05, 320, 0.01, 0.02, 0.12, 4, 1.5, -14],
+      bow: [0.45, 0.05, 760, 0.005, 0.03, 0.12, 1, 1, -28],
+      hit: [0.7, 0.05, 150, 0, 0.03, 0.16, 2, 2, -8, 0, 0, 0, 0, 1.2],
+      hurt: [0.5, 0.1, 240, 0, 0.04, 0.18, 3, 1.5, -6, 0, 0, 0, 0, 0.4],
+      die: [0.6, 0.05, 300, 0.02, 0.18, 0.45, 2, 1.5, -3, 0, 0, 0, 0, 0.6, 0, 0.2],
+      venom: [0.4, 0.1, 620, 0.01, 0.05, 0.14, 0, 1, -15, 0, 0, 0, 0.06, 0, 0, 0, 0, 0.8],
+      error: [0.4, 0, 110, 0, 0.08, 0.08, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0.3],
+      win: [0.5, 0, 392, 0.02, 0.24, 0.35, 1, 1, 0, 0, 196, 0.12, 0.12],
+      lose: [0.5, 0, 330, 0.02, 0.3, 0.4, 1, 1, -2, 0, -110, 0.15],
+    };
+    // Recorded sounds, if any are added later: name -> URL of an .ogg / .mp3 (played with HTML5 Audio instead)
+    const FILES = {};
+    let muted = store.get(KEY) === "1";
+    let engine = null;   // ZZFX once loaded
+    let loading = null;
+
+    /** The Web Audio context starts on the user's first click or key (browsers block it before). */
+    function unlock() {
+      if (loading) return loading;
+      loading = import("/static/vendor/zzfx/ZzFX.js")
+        .then((module) => {
+          engine = module.ZZFX;
+          engine.volume = 0.25;
+          return engine.audioContext.resume();
+        })
+        .catch((err) => console.warn("sound unavailable", err));
+      return loading;
+    }
+
+    function play(name, volume = 1) {
+      if (muted) return;
+      if (FILES[name]) {
+        try {
+          const audio = new Audio(FILES[name]);
+          audio.volume = Math.min(1, volume);
+          audio.play().catch(() => {});
+        } catch (err) { /* ignore */ }
+        return;
+      }
+      if (!engine) {
+        if (loading) loading.then(() => engine && play(name, volume));
+        return;
+      }
+      try {
+        engine.playSamples([engine.buildSamples(...SFX[name])], volume);
+      } catch (err) { /* a sound must never break the game */ }
+    }
+
+    function setMuted(value) {
+      muted = value;
+      store.set(KEY, value ? "1" : "0");
+      $("#btn-sound")
+        .toggleClass("muted", value)
+        .attr("aria-pressed", String(!value))
+        .html(`<i class="bi ${value ? "bi-volume-mute-fill" : "bi-volume-up-fill"}"></i>`);
+    }
+
+    setMuted(muted);
+    $(document).one("pointerdown keydown", unlock);
+    return { play, unlock, toggle: () => { setMuted(!muted); play("blip"); }, get muted() { return muted; } };
+  })();
+
+  // ------------------------------------------------------------------ pixel sprites
+  /** Unit sprites: PNG sheets from sheets.json, else the SVG icon drawn as a pixel sprite (data URL). */
+  const Pixels = (() => {
+    const RES = 24;          // fallback sprites are RES x RES pixels
+    const OUTLINE = [13, 15, 19];
+    const cache = new Map(); // "type|#color" -> data URL, or a Promise while drawing
+    const sheets = {};       // unit type -> {url, frame, idle, attack, hurt, cols}
+
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+
+    function loadImage(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = url;
+      });
+    }
+
+    /** The icon's shape, thresholded to RES x RES pixels, filled with a team-tinted ramp and a dark outline. */
+    async function draw(type, hex) {
+      const img = await loadImage(`/static/img/units/${type}.svg`);
+      const size = RES - 2;  // one pixel of room for the outline on each side
+      const shape = document.createElement("canvas");
+      shape.width = shape.height = RES;
+      const sctx = shape.getContext("2d", { willReadFrequently: true });
+      sctx.drawImage(img, 1, 1, size, size);
+      const alpha = sctx.getImageData(0, 0, RES, RES).data;
+      const inside = (x, y) => x >= 0 && y >= 0 && x < RES && y < RES && alpha[(y * RES + x) * 4 + 3] >= 110;
+
+      const base = rgb(hex);
+      const light = mix(base, [255, 255, 255], 0.45), shade = mix(base, [0, 0, 0], 0.35);
+      const out = document.createElement("canvas");
+      out.width = out.height = RES;
+      const octx = out.getContext("2d");
+      const pixels = octx.createImageData(RES, RES);
+      for (let y = 0; y < RES; y++) {
+        for (let x = 0; x < RES; x++) {
+          let color = null;
+          if (inside(x, y)) {
+            if (!inside(x, y - 1) || !inside(x - 1, y)) color = light;   // lit from the top left
+            else if (!inside(x, y + 1) || !inside(x + 1, y)) color = shade;
+            else color = mix(base, [255, 255, 255], 0.12);
+          } else if (inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1)) {
+            color = OUTLINE;
+          }
+          if (color) pixels.data.set([...color, 255], (y * RES + x) * 4);
+        }
+      }
+      octx.putImageData(pixels, 0, 0);
+      return out.toDataURL("image/png");
+    }
+
+    /** The data URL now, or null (drawing starts and onReady runs when it is done). */
+    function get(type, hex, onReady) {
+      if (!SPRITES.has(type)) return null;
+      const id = `${type}|${hex}`;
+      const hit = cache.get(id);
+      if (typeof hit === "string") return hit;
+      if (!hit) {
+        const promise = draw(type, hex)
+          .then((url) => { cache.set(id, url); return url; })
+          .catch((err) => { console.warn("pixel sprite failed", type, err); cache.delete(id); return null; });
+        cache.set(id, promise);
+      }
+      if (onReady) cache.get(id).then((url) => url && onReady(url));
+      return null;
+    }
+
+    /** Reads sheets.json and preloads every sheet it lists; resolves to true when at least one is usable. */
+    async function loadSheets() {
+      let list;
+      try {
+        const response = await fetch("/static/img/units/sheets/sheets.json", { cache: "no-cache" });
+        if (!response.ok) return false;
+        list = await response.json();
+      } catch (err) {
+        return false;
+      }
+      const jobs = Object.entries(list).filter(([type]) => !type.startsWith("_")).map(async ([type, s]) => {
+        const counts = [s.idle, s.attack, s.hurt].map((n) => Math.max(1, Number(n) || 1));
+        const url = `/static/img/units/sheets/${s.file}`;
+        try {
+          await loadImage(url);
+        } catch (err) {
+          console.warn(`sprite sheet ${url} not found: ${type} uses its built-in sprite`);
+          return false;
+        }
+        sheets[type] = { url, idle: counts[0], attack: counts[1], hurt: counts[2], cols: Math.max(...counts) };
+        return true;
+      });
+      return (await Promise.all(jobs)).some(Boolean);
+    }
+
+    /** Swaps the SVG masks of static .sprite[data-px] elements (start screen, brand, winner) for pixel sprites. */
+    function hydrate(root = document) {
+      $(root).find(".sprite[data-px]").addBack(".sprite[data-px]").each(function () {
+        const el = this;
+        const hex = el.dataset.color || PLAYER_COLORS[Number(el.dataset.team) || 0];
+        const apply = (url) => { el.style.setProperty("--px", `url(${url})`); el.classList.add("px-ready"); };
+        const url = get(el.dataset.px, hex, apply);
+        if (url) apply(url);
+      });
+    }
+
+    return { get, loadSheets, hydrate, sheet: (type) => sheets[type] || null };
+  })();
+
+  // ------------------------------------------------------------------ API
   const gameUrl = (id) => `/api/games/${encodeURIComponent(id)}`;
   const api = {
     create: (body) => request("POST", "/api/games", body),
@@ -55,7 +248,7 @@ $(function () {
     return xhr.status ? `Server error (${xhr.status})` : "Cannot reach the server";
   }
 
-  // Helpers
+  // ------------------------------------------------------------------ helpers
   const esc = (text) => $("<div>").text(String(text)).html();
   const color = (player) => PLAYER_COLORS[player];
   const team = (player) => `--team:${color(player)}`;
@@ -64,12 +257,25 @@ $(function () {
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const spriteUrl = (type) => `url(/static/img/units/${type}.svg)`;
   const $tile = (x, y) => $(`#board .tile[data-x=${x}][data-y=${y}]`);
+  const $unitEl = (id) => $(`#board .unit[data-unit=${id}]`);
   const urlGameId = () => new URLSearchParams(location.search).get("game");
+  const variant = (x, y) => ((x * 7 + y * 13 + ((x * y) % 5)) % 3);  // which grass / mud texture a tile gets
+  /** Redraw once a pixel sprite or sheet is ready (several may finish together: one redraw per frame). */
+  const rerender = (() => {
+    let queued = false;
+    return () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; if (state && !busy && !watchXhr) render(); });
+    };
+  })();
 
-  function spriteHtml(unit, extraClass = "") {
-    return SPRITES.has(unit.type)
-      ? `<span class="sprite ${extraClass}" style="--sprite:${spriteUrl(unit.type)}"></span>`
-      : `<span class="letter">${esc(unit.code)}</span>`;
+  /** A small sprite for cards and the tooltip: pixel art when ready, else the SVG mask, else the unit's letter. */
+  function spriteHtml(unit, owner = unit.owner, extraClass = "") {
+    if (!SPRITES.has(unit.type)) return `<span class="letter px-font">${esc(unit.code)}</span>`;
+    const url = Pixels.get(unit.type, color(owner), rerender);
+    const style = `--sprite:${spriteUrl(unit.type)}; ${team(owner)}${url ? `; --px:url(${url})` : ""}`;
+    return `<span class="sprite ${url ? "px-ready" : ""} ${extraClass}" style="${style}"></span>`;
   }
 
   function chipHtml(player, text, extraClass = "") {
@@ -102,6 +308,7 @@ $(function () {
     $("#toasts").append($t);
     $t.on("hidden.bs.toast", () => $t.remove());
     new bootstrap.Toast($t[0], { delay: 2500 }).show();
+    if (kind === "danger") Sound.play("error");
   }
 
   function setBusy(value) {
@@ -110,7 +317,7 @@ $(function () {
     $("#btn-start").prop("disabled", value);
   }
 
-  // Screens
+  // ------------------------------------------------------------------ screens
   function showScreen(inGame) {
     $("#start-screen").toggleClass("d-none", inGame);
     $("#game-screen, #game-badge, #btn-copy-link").toggleClass("d-none", !inGame);
@@ -120,6 +327,9 @@ $(function () {
     stopWatching();
     state = null;
     hover = null;
+    facing.clear();
+    lastActiveUnit = null;
+    $("#tooltip").addClass("d-none");
     history.replaceState(null, "", "/");
     showScreen(false);
   }
@@ -132,6 +342,10 @@ $(function () {
     showScreen(true);
     render();
     if (state.message.error && state.message.text) toast(state.message.text);
+    if (state.active_unit !== lastActiveUnit) {
+      lastActiveUnit = state.active_unit;
+      if (state.human_turn && state.phase !== "game_over") Sound.play("select", 0.7);
+    }
     if (state.phase === "game_over" && gameOverShown !== state.game_id) {
       gameOverShown = state.game_id;
       showGameOver();
@@ -169,15 +383,18 @@ $(function () {
     watchFailed = false;
     if (watchXhr) watchXhr.abort();
     watchXhr = null;
-    $("#fx").empty();  // no bubble or arrow of the old game stays on screen
+    $("#fx").empty();  // no bubble, arrow or number of the old game stays on screen
   }
 
-  // Actions
+  // ------------------------------------------------------------------ actions
   function startGame() {
     if (busy) return;
+    Sound.play("blip");
     const seed = $("#seed").val();
     const vsBot = $("input[name=mode]:checked").val() === "pvb";
     stopWatching();
+    facing.clear();
+    lastActiveUnit = null;
     setBusy(true);
     api.create({
       seed: seed === "" ? null : Number(seed),
@@ -203,6 +420,7 @@ $(function () {
   function sendIntent(body) {
     if (busy || !state || state.watching) return;  // WatchState: only the bot plays
     setBusy(true);
+    if (body.type === "end_turn") Sound.play("blip", 0.6);
     api.intent(state.game_id, body)
       .then((newState) => playActions(newSteps(newState)).then(() => newState))
       .done(setState)
@@ -213,18 +431,18 @@ $(function () {
       .always(() => setBusy(false));
   }
 
-  // Rendering
+  // ------------------------------------------------------------------ rendering
   function tileSize() {
-    const byWidth = Math.floor(($("#board-wrap").width() - 4) / state.board.width);
-    const byHeight = Math.floor((window.innerHeight - 150) / state.board.height);
-    return Math.max(MIN_TILE, Math.min(MAX_TILE, byWidth, byHeight));
+    const byWidth = Math.floor(($("#board-wrap").width() - 8) / state.board.width);
+    const byHeight = Math.floor((window.innerHeight - 160) / state.board.height);
+    const fit = Math.min(MAX_TILE, byWidth, byHeight);
+    return fit >= 2 * TILE_STEP ? Math.floor(fit / TILE_STEP) * TILE_STEP : Math.max(MIN_TILE, fit);
   }
 
   function render() {
     renderBoard();
     renderTurn();
     renderActive();
-    renderHover();
     renderLog();
     $("body").toggleClass("watching", state.watching);
     $("#btn-end-turn").prop("disabled", state.phase === "game_over" || !state.human_turn);
@@ -242,33 +460,55 @@ $(function () {
         const tile = tiles[y][x];
         const unit = unitsAt.get(key(x, y));
         const r = reach.get(key(x, y));
-        const classes = ["tile", `terrain-${tile.terrain}`, `elev-${tile.elevation}`];
+        const classes = ["tile", `terrain-${tile.terrain}`, `elev-${tile.elevation}`, `v${variant(x, y)}`];
         if (r) classes.push("reachable");
         if (unit && unit.id === state.active_unit) classes.push("active-unit");
         const target = unit && targets.get(unit.id);
         if (target) classes.push(target.move ? "target-move" : "target");
 
-        let inner = "";
-        if (tile.elevation > 0) inner += `<span class="elev-pips">${"<i></i>".repeat(tile.elevation)}</span>`;
+        let inner = tile.elevation > 0 ? '<span class="cliff"></span>' : "";
         if (r) inner += `<span class="cost">${r.cost}</span>`;
         if (unit) inner += unitHtml(unit);
+        if (target) inner += '<span class="reticle"></span>';
         html.push(`<div class="${classes.join(" ")}" data-x="${x}" data-y="${y}">${inner}</div>`);
       }
     }
     $("#board")
       .css({ "--cols": width, "--tile": `${tileSize()}px` })
       .html(html.join(""));
+    $("#board-wrap").css("--tile", $("#board").css("--tile"));
     applyHover();
+  }
+
+  function facesLeft(u) {
+    return facing.has(u.id) ? facing.get(u.id) : u.owner === 1;  // Player 2 starts bottom-right, looking left
   }
 
   function unitHtml(u) {
     const classes = ["unit"];
     if (u.boss) classes.push("boss");
     if (u.owner !== state.active_player) classes.push("inactive");
+    if (facesLeft(u)) classes.push("face-left");
+    const now = performance.now();
+    const poseStyle = `--idle-delay:-${Math.round((now + u.id * 397) % IDLE_MS)}ms`;
+    const sheet = Pixels.sheet(u.type);
+    let body;
+    if (sheet) {
+      const period = sheet.idle * 160;
+      body = `<div class="body sheet" style="--sheet:url(${sheet.url}); --sheet-cols:${sheet.cols}; ` +
+        `--n-idle:${sheet.idle}; --n-attack:${sheet.attack}; --n-hurt:${sheet.hurt}; ` +
+        `--sheet-delay:-${Math.round((now + u.id * 211) % period)}ms"></div>`;
+    } else if (SPRITES.has(u.type)) {
+      const url = Pixels.get(u.type, color(u.owner), rerender);
+      body = `<div class="body" style="${url ? `--px:url(${url})` : ""}"></div>`;
+    } else {
+      body = `<div class="body"><span class="letter">${esc(u.code)}</span></div>`;
+    }
     const venom = u.effects.some((e) => e.kind === "venom") ? '<span class="badge-effect"></span>' : "";
     return `
       <div class="${classes.join(" ")}" data-unit="${u.id}" style="${team(u.owner)}">
-        <div class="disc">${spriteHtml(u)}</div>
+        <div class="pedestal"></div>
+        <div class="actor"><div class="pose" style="${poseStyle}">${body}</div></div>
         ${venom}
         <div class="bars">
           <div class="bar"><span style="width:${pct(u.hp, u.max_hp)}%"></span></div>
@@ -283,7 +523,7 @@ $(function () {
     $("#turn-info").html(
       chipHtml(active.index, esc(active.name), "active") +
       (unit ? ` <span class="ms-1">${esc(unit.name)}</span>` : "") +
-      ` <span class="ms-1 text-secondary">Round ${state.round}</span>` +
+      ` <span class="ms-1 text-secondary px-font small">R${state.round}</span>` +
       ` <span class="badge text-bg-dark border ms-1" title="Score of ${esc(active.name)}: enemy HP lost (Boss HP x10) + height of own units">` +
       `<i class="bi bi-trophy-fill text-warning"></i> ${state.score}</span>` +
       watchBadge()
@@ -302,7 +542,7 @@ $(function () {
       return ` <button id="btn-watch-continue" class="btn btn-sm btn-warning py-0 ms-1">` +
         `<i class="bi bi-play-circle"></i> Continue</button>`;
     }
-    return ` <span class="badge text-bg-info ms-1 bot-thinking"><i class="bi bi-robot"></i> Bot is thinking… ` +
+    return ` <span class="badge text-bg-info ms-1 bot-thinking"><i class="bi bi-robot"></i> Thinking... ` +
       `<span class="spinner-border" role="status" aria-hidden="true"></span></span>`;
   }
 
@@ -311,28 +551,20 @@ $(function () {
         <div class="d-flex align-items-center gap-2 small">
           <i class="bi ${icon}"></i>
           <div class="progress flex-grow-1 stat-bar"><div class="progress-bar ${barClass}" style="width:${pct(value, max)}%"></div></div>
-          <span class="text-nowrap">${value}/${max}${extra}</span>
+          <span class="text-nowrap num">${value}/${max}${extra}</span>
         </div>`;
   }
 
-  function unitCard(u, compact = false) {
+  function unitCard(u) {
     const def = u.current_def !== u.def
-      ? `${u.current_def} <span class="text-secondary">(base ${u.def}, terrain)</span>`
-      : `${u.def}`;
+      ? `<span class="num">${u.current_def}</span> <span class="text-secondary">(base ${u.def}, terrain)</span>`
+      : `<span class="num">${u.def}</span>`;
     const effects = u.effects.map((e) => `<span class="badge text-bg-success">${esc(e.kind)} ${e.magnitude} · ${e.turns}t</span>`).join(" ");
     const onHit = u.on_hit.map((k) => `<span class="badge text-bg-dark border">on hit: ${esc(k)}</span>`).join(" ");
-    const stats = compact ? "" : `
-        <div class="stats small">
-          <span>ATK <strong>${u.atk}</strong></span>
-          <span>DEF ${def}</span>
-          <span>Range ${u.range}${u.range > 1 ? ' <i class="bi bi-bullseye" title="Ranged: damage depends on distance"></i>' : ""}</span>
-          <span>Attack costs ${u.en_atk} EN</span>
-          ${u.move_penalty ? `<span class="text-warning">Slow: +${u.move_penalty} EN per step</span>` : ""}
-        </div>`;
     return `
       <div class="unit-card">
         <div class="d-flex align-items-center gap-2 mb-1">
-          <span style="${team(u.owner)}">${spriteHtml(u, "fs-3")}</span>
+          ${spriteHtml(u)}
           <strong>${esc(u.name)}</strong>
           <span class="badge" style="background:${color(u.owner)}">P${u.owner + 1}</span>
           ${u.boss ? '<span class="badge text-bg-warning">Boss</span>' : ""}
@@ -341,7 +573,13 @@ $(function () {
           ${statRow("bi-heart-fill text-danger", "bg-success", u.hp, u.max_hp)}
           ${statRow("bi-lightning-charge-fill text-info", "bg-info", u.energy, u.max_en, ` <span class="text-secondary">+${u.reg_en}</span>`)}
         </div>
-        ${stats}
+        <div class="stats small">
+          <span>ATK <strong class="num">${u.atk}</strong></span>
+          <span>DEF ${def}</span>
+          <span>Range <span class="num">${u.range}</span>${u.range > 1 ? ' <i class="bi bi-bullseye" title="Ranged: damage depends on distance"></i>' : ""}</span>
+          <span>Attack <span class="num">${u.en_atk}</span> EN</span>
+          ${u.move_penalty ? `<span class="text-warning">Slow: +${u.move_penalty} EN per step</span>` : ""}
+        </div>
         <div class="mt-1">${effects} ${onHit}</div>
       </div>`;
   }
@@ -365,26 +603,6 @@ $(function () {
     );
   }
 
-  function renderHover() {
-    const h = hovered();
-    if (!h) {
-      $("#hover-info").html('<span class="text-secondary">Move the mouse over the board.</span>');
-      return;
-    }
-    let html = `<div class="text-secondary">Tile (${h.x},${h.y}) · ${esc(h.tile.terrain)} · elevation ${h.tile.elevation}</div>`;
-    if (h.reach) html += `<div><i class="bi bi-signpost-2"></i> Move cost <strong>${h.reach.cost} EN</strong></div>`;
-    if (h.target && h.target.move) {
-      const m = h.target.move;
-      html += `<div><i class="bi bi-signpost-2"></i> Moves to (${m.x},${m.y}) for <strong>${m.cost} EN</strong>, then attacks</div>`;
-    }
-    if (h.target) {
-      const hpAfter = Math.max(0, h.unit.hp - h.target.damage);
-      html += `<div class="text-danger"><i class="bi bi-crosshair"></i> Attack: ${esc(h.target.formula)} → <strong>${h.target.damage}</strong> dmg, HP ${h.unit.hp} → ${hpAfter}</div>`;
-    }
-    if (h.unit && h.unit.id !== state.active_unit) html += `<div class="mt-1">${unitCard(h.unit, true)}</div>`;
-    $("#hover-info").html(html);
-  }
-
   function renderLog() {
     const $log = $("#log");
     $log.html(state.log.map((line) => {
@@ -394,45 +612,86 @@ $(function () {
     $log.scrollTop($log[0].scrollHeight);
   }
 
-  /** Hover effects without a full re-render: path highlight + damage popup. */
+  // ------------------------------------------------------------------ hover: telegraphing + floating tooltip
+  /** Hover effects without a full re-render: path, attack-from tile, damage popup, tooltip. */
   function applyHover() {
     $("#board .on-path").removeClass("on-path");
     $("#board .attack-from").removeClass("attack-from");
     $("#board .hovered").removeClass("hovered");
     $("#board .dmg-pop").remove();
     const h = hovered();
-    if (!h) return;
+    if (!h) { $("#tooltip").addClass("d-none"); return; }
 
     const $hovered = $tile(h.x, h.y).addClass("hovered");
-    if (h.reach) h.reach.path.slice(1).forEach(([x, y]) => $tile(x, y).addClass("on-path"));
-    if (h.target && h.target.move) {
-      const m = h.target.move;
-      m.path.slice(1).forEach(([x, y]) => $tile(x, y).addClass("on-path"));
-      $tile(m.x, m.y).addClass("attack-from");
+    if (!state.watching) {
+      if (h.reach) h.reach.path.slice(1).forEach(([x, y]) => $tile(x, y).addClass("on-path"));
+      if (h.target && h.target.move) {
+        const m = h.target.move;
+        m.path.slice(1).forEach(([x, y]) => $tile(x, y).addClass("on-path"));
+        $tile(m.x, m.y).addClass("attack-from");
+      }
+      if (h.target) {
+        const lethal = h.target.damage >= h.unit.hp;
+        $hovered.append(`<span class="dmg-pop ${lethal ? "lethal" : ""}">-${h.target.damage}${lethal ? " KO" : ""}</span>`);
+      }
     }
-    if (h.target) $hovered.append(`<span class="dmg-pop">-${h.target.damage}</span>`);
+    showTooltip(h, $hovered);
+  }
+
+  function showTooltip(h, $hovered) {
+    const elevation = h.tile.elevation ? ` · height ${h.tile.elevation}` : "";
+    let html = `<div class="tt-head tt-row"><span class="tt-swatch ${esc(h.tile.terrain)}"></span>` +
+      `${esc(h.tile.terrain)}${elevation}</div>`;
+    if (h.tile.terrain === "mud") html += '<div class="text-secondary small">Slow to cross · DEF halved here</div>';
+    if (h.reach && !state.watching) html += `<div>Move <span class="tt-num tt-en">-${h.reach.cost} EN</span></div>`;
+    if (h.unit) {
+      const owner = state.players[h.unit.owner];
+      html += `<div class="tt-row mt-1">${spriteHtml(h.unit)}<span class="tt-title">${esc(h.unit.name)}</span>` +
+        `<span class="badge" style="background:${color(h.unit.owner)}">${esc(owner ? `P${owner.index + 1}` : "")}</span></div>` +
+        `<div><span class="tt-num text-danger">${h.unit.hp}/${h.unit.max_hp}</span> HP · ` +
+        `<span class="tt-num tt-en">${h.unit.energy}/${h.unit.max_en}</span> EN` +
+        (h.unit.effects.some((e) => e.kind === "venom") ? ' · <span class="text-success">poisoned</span>' : "") + "</div>";
+    }
+    if (h.target && !state.watching) {
+      const t = h.target;
+      const hpAfter = Math.max(0, h.unit.hp - t.damage);
+      if (t.move) html += `<div>Moves <span class="tt-num tt-en">-${t.move.cost} EN</span>, then attacks</div>`;
+      html += `<div class="tt-hit"><i class="bi bi-crosshair"></i> Hit <span class="tt-num">-${t.damage}</span> HP → ` +
+        `<span class="tt-num">${hpAfter}</span>${hpAfter === 0 ? " <strong>KO</strong>" : ""}</div>` +
+        `<div class="tt-formula">${esc(t.formula)}</div>`;
+    }
+    const $tt = $("#tooltip").html(html).removeClass("d-none");
+    const wrap = $("#board-wrap")[0], tile = $hovered[0];
+    if (!wrap || !tile) return;
+    const w = wrap.getBoundingClientRect(), r = tile.getBoundingClientRect();
+    const left = r.left - w.left + wrap.scrollLeft, top = r.top - w.top + wrap.scrollTop;
+    const ttW = $tt.outerWidth(), ttH = $tt.outerHeight(), gap = 8;
+    let x = left + r.width + gap;                                         // right of the tile...
+    if (x + ttW > wrap.scrollWidth - 2) x = left - ttW - gap;             // ...or left of it
+    x = Math.max(2, x);
+    const y = Math.max(2, Math.min(top + r.height / 2 - ttH / 2, wrap.scrollHeight - ttH - 2));
+    $tt.css({ left: `${Math.round(x)}px`, top: `${Math.round(y)}px` });
   }
 
   function setHover(value) {
     hover = value;
     applyHover();
-    renderHover();
   }
 
-  // Move and attack animations
+  // ------------------------------------------------------------------ animations
   const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const ARROW_SVG = `
     <svg viewBox="0 0 64 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path d="M3 3 L14 8 L3 13 L7 8 Z M9 3 L20 8 L9 13 L13 8 Z" fill="currentColor"/>
-      <rect x="8" y="7" width="44" height="2" rx="1" fill="#e9d8a6"/>
-      <path d="M64 8 L50 2 L53 8 L50 14 Z" fill="#d9dee3" stroke="#5b6670" stroke-width="0.8"/>
+      <path d="M2 3 H8 L13 8 L8 13 H2 L7 8 Z" fill="currentColor"/>
+      <rect x="8" y="7" width="44" height="2" fill="#e9d8a6"/>
+      <path d="M64 8 L52 2 V6 H50 V10 H52 V14 Z" fill="#d9dee3" stroke="#0d0f13" stroke-width="1"/>
     </svg>`;
 
   const newSteps = (s) => s.actions.steps.filter((a) => a.seq > seenSeq);
   const MAX_WALK_MS = 600; // a long walk steps faster, so the board is not blocked for long
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const speed = (ms) => (REDUCED_MOTION ? Math.min(ms, 120) : ms);
-  const unitDisc = ([x, y]) => $tile(x, y).find(".unit .disc")[0];
+  const unitAt = ([x, y]) => $tile(x, y).children(".unit");
   const at = (p, dx = 0, dy = 0) => `translate(${p.x + dx}px, ${p.y + dy}px) translate(-50%, -50%)`;
 
   function run(el, keyframes, options) {
@@ -442,6 +701,40 @@ $(function () {
 
   /** Runs an animation on an #fx element and removes the element afterwards. */
   const runOnce = ($el, keyframes, options) => run($el[0], keyframes, options).then(() => $el.remove());
+
+  // CSS animations that end each state: the one-frame pose, or a sprite sheet's row
+  const POSE_ENDS = {
+    "anim-attack": ["pose-attack", "sheet-attack"],
+    "anim-hurt": ["pose-hurt", "sheet-hurt"],
+    "anim-die": ["pose-die"],
+  };
+
+  /** Plays a CSS state animation (anim-attack / anim-hurt / anim-die) on a unit; resolves on animationend. */
+  function pose($unit, name, fallbackMs) {
+    if (!$unit || !$unit.length) return Promise.resolve();
+    const el = $unit[0];
+    el.classList.remove("anim-attack", "anim-hurt");
+    void el.offsetWidth;  // restart the animation if the class was already there
+    return new Promise((resolve) => {
+      let timer = null;
+      const done = () => {
+        clearTimeout(timer);
+        el.removeEventListener("animationend", onEnd);
+        if (name !== "anim-die") el.classList.remove(name);  // back to idle
+        resolve();
+      };
+      const onEnd = (e) => { if (POSE_ENDS[name].includes(e.animationName)) done(); };
+      timer = setTimeout(done, fallbackMs + 80);  // no animationend (hidden tab, reduced motion)
+      el.addEventListener("animationend", onEnd);
+      el.classList.add(name);
+    });
+  }
+
+  function face($unit, id, dx) {
+    if (!dx || !$unit.length) return;
+    facing.set(id, dx < 0);
+    $unit.toggleClass("face-left", dx < 0);
+  }
 
   /** Centre of a board tile in #fx coordinates (the overlay inside #board-wrap). */
   function tileCenter([x, y]) {
@@ -456,14 +749,30 @@ $(function () {
     };
   }
 
-  /** Plays moves and attacks one after another. Never rejects: a failed animation must not block the game. */
+  /** World-space combat text over a tile: rises in pixel steps and fades. */
+  function floatText(pos, text, kind, delay = 0) {
+    const c = tileCenter(pos);
+    if (!c) return;
+    const $t = $(`<div class="fx-text ${kind}">${esc(text)}</div>`).appendTo("#fx");
+    const rise = Math.min(c.size * 0.9, Math.max(0, c.y - 10));
+    runOnce($t, [
+      { transform: at(c, 0, -c.size * 0.15), opacity: 0 },
+      { transform: at(c, 0, -c.size * 0.15 - rise * 0.35), opacity: 1, offset: 0.15 },
+      { transform: at(c, 0, -c.size * 0.15 - rise * 0.75), opacity: 1, offset: 0.7 },
+      { transform: at(c, 0, -c.size * 0.15 - rise), opacity: 0 },
+    ], { duration: REDUCED_MOTION ? 800 : 1200, delay, easing: "steps(12, end)", fill: "both" });
+  }
+
+  /** Plays the new steps one after another. Never rejects: a failed animation must not block the game. */
   async function playActions(steps) {
     if (!steps.length || !state) return;
     $("#board .dmg-pop").remove();
+    $("#tooltip").addClass("d-none");
     for (const a of steps) {
       try {
-        if (a.kind === "move") await walk(a.path);
+        if (a.kind === "move") await walk(a);
         else if (a.kind === "say") await speak(a);
+        else if (a.kind === "tick") await tick(a);
         else await (a.ranged ? shoot(a) : strike(a));
       } catch (err) {
         console.warn("animation skipped", err);
@@ -471,34 +780,39 @@ $(function () {
     }
   }
 
-  /** Move: the unit walks its path on the old board and then stands on the last tile (ready to hit, if it attacks). */
-  async function walk(path) {
+  /** Move: the unit walks its path on the old board, with footsteps, then stands on the last tile. */
+  async function walk(a) {
+    const path = a.path;
     if (path.length < 2) return;
     const first = path[0], last = path[path.length - 1];
     const start = tileCenter(first);
     const $from = $tile(first[0], first[1]);
     const $unit = $from.children(".unit");
     if (!start || !$unit.length) return;
+    face($unit, a.unit_id, last[0] - first[0]);
     const frames = path.map((p, i) => {
       const c = tileCenter(p) || start;
       return { transform: `translate(${c.x - start.x}px, ${c.y - start.y}px)`, offset: i / (path.length - 1) };
     });
     $from.css("z-index", 7); // above the tiles it walks over
     const duration = speed(Math.min(150 * (path.length - 1), MAX_WALK_MS));
+    const stepMs = duration / (path.length - 1);
+    for (let i = 1; i < path.length; i++) setTimeout(() => Sound.play("step", 0.8), stepMs * (i - 0.5));
     await run($unit[0], frames, { duration, easing: "linear" });
     $from.css("z-index", "");
     $unit.appendTo($tile(last[0], last[1])); // shoot / strike find the attacker on its new tile
+    if (a.cost) floatText(last, `-${a.cost} EN`, "en");
   }
 
   /** Ranged: the shooter draws, an arrow flies along an arc and sticks in the target. */
   async function shoot(a) {
     const from = tileCenter(a.from), to = tileCenter(a.to);
     if (!from || !to) return;
-    await run(unitDisc(a.from), [
-      { transform: "translate(-50%, -50%) scale(1)" },
-      { transform: "translate(-50%, -50%) scale(0.86)", offset: 0.6 },
-      { transform: "translate(-50%, -50%) scale(1.06)" },
-    ], { duration: speed(170), easing: "ease-out" });
+    const $attacker = unitAt(a.from);
+    face($attacker, a.attacker_id, a.to[0] - a.from[0]);
+    if (a.energy) floatText(a.from, `-${a.energy} EN`, "en");
+    await pose($attacker, "anim-attack", 320);
+    Sound.play("bow");
 
     const dx = to.x - from.x, dy = to.y - from.y;
     const length = Math.hypot(dx, dy);
@@ -517,47 +831,64 @@ $(function () {
     await impact(a, to);
   }
 
-  /** Melee: the attacker lunges at the target and back. */
+  /** Melee: the attacker winds up and lunges at the target and back. */
   async function strike(a) {
     const from = tileCenter(a.from), to = tileCenter(a.to);
     if (!from || !to) return;
+    const $attacker = unitAt(a.from);
+    face($attacker, a.attacker_id, a.to[0] - a.from[0]);
+    if (a.energy) floatText(a.from, `-${a.energy} EN`, "en");
     const dx = (to.x - from.x) * 0.45, dy = (to.y - from.y) * 0.45;
-    const disc = unitDisc(a.from);
-    if (disc) disc.style.zIndex = 6;
-    const lunge = run(disc, [
-      { transform: "translate(-50%, -50%)" },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1.1)`, offset: 0.45 },
-      { transform: "translate(-50%, -50%)" },
-    ], { duration: speed(300), easing: "ease-in-out" });
+    const actor = $attacker.find(".actor")[0];
+    $attacker.closest(".tile").css("z-index", 6);
+    pose($attacker, "anim-attack", 320);
+    Sound.play("swing");
+    const lunge = run(actor, [
+      { transform: "translate(0, 0)" },
+      { transform: `translate(${dx}px, ${dy}px)`, offset: 0.45 },
+      { transform: "translate(0, 0)" },
+    ], { duration: speed(300), easing: "steps(6, end)" });
     await wait(speed(135));
     await Promise.all([lunge, impact(a, to)]);
+    $attacker.closest(".tile").css("z-index", "");
   }
 
-  /** Flash + shake on the target, and a floating damage number that survives the redraw. */
+  /** Burst, hurt (or death) of the target, and the floating damage number. */
   async function impact(a, to) {
-    const $burst = $('<div class="fx-burst"></div>').css({ width: to.size, height: to.size }).appendTo("#fx");
+    const $burst = $('<div class="fx-burst"></div>').css({ width: to.size * 0.8, height: to.size * 0.8 }).appendTo("#fx");
     runOnce($burst, [
-      { transform: `${at(to)} scale(0.3)`, opacity: 0.95 },
-      { transform: `${at(to)} scale(1.15)`, opacity: 0 },
-    ], { duration: speed(380), easing: "ease-out", fill: "forwards" });
+      { transform: `${at(to)} scale(0.3) rotate(0deg)`, opacity: 1 },
+      { transform: `${at(to)} scale(1.1) rotate(45deg)`, opacity: 0 },
+    ], { duration: speed(320), easing: "steps(5, end)", fill: "forwards" });
 
-    const text = a.damage > 0 ? `-${a.damage}` : "0";
-    const $dmg = $(`<div class="fx-dmg ${a.damage > 0 ? "" : "zero"}">${text}${a.killed ? ' <i class="bi bi-x-octagon-fill"></i>' : ""}</div>`)
-      .appendTo("#fx");
-    const rise = Math.max(0, Math.min(to.size * 0.95, to.y - 12)); // stay inside the board on the top row
-    runOnce($dmg, [
-      { transform: at(to, 0, -rise * 0.2), opacity: 0 },
-      { transform: at(to, 0, -rise * 0.5), opacity: 1, offset: 0.2 },
-      { transform: at(to, 0, -rise), opacity: 0 },
-    ], { duration: REDUCED_MOTION ? 700 : 1100, easing: "ease-out", fill: "forwards" });
+    Sound.play(a.damage > 0 ? "hit" : "blip");
+    if (a.damage > 0) floatText(a.to, `-${a.damage} HP`, `hp ${a.damage >= 8 ? "big" : ""}`);
+    else floatText(a.to, "0", "zero");
+    const $target = unitAt(a.to);
+    if (a.killed) {
+      floatText(a.to, "KO!", "ko", 250);
+      Sound.play("die");
+      await pose($target, "anim-die", 700);
+    } else {
+      setTimeout(() => Sound.play("hurt", 0.6), 60);
+      await pose($target, "anim-hurt", 360);
+      await wait(speed(120));
+    }
+  }
 
-    await run(unitDisc(a.to), [
-      { transform: "translate(-50%, -50%)", filter: "brightness(1)" },
-      { transform: "translate(calc(-50% - 4px), -50%)", filter: "brightness(2.2)", offset: 0.25 },
-      { transform: "translate(calc(-50% + 4px), -50%)", filter: "brightness(1.6)", offset: 0.55 },
-      { transform: "translate(-50%, -50%)", filter: "brightness(1)" },
-    ], { duration: speed(260), easing: "ease-out" });
-    await wait(speed(120));
+  /** A status effect ticks at the start of a unit's turn (Venom): hurt, green number, a bubbly sound. */
+  async function tick(a) {
+    const $unit = $unitEl(a.unit_id).length ? $unitEl(a.unit_id) : unitAt(a.at);
+    Sound.play(a.effect === "venom" ? "venom" : "hurt");
+    const name = a.effect.charAt(0).toUpperCase() + a.effect.slice(1);
+    floatText(a.at, `-${a.amount} ${name}`, a.effect === "venom" ? "venom" : "hp");
+    if (a.killed) {
+      Sound.play("die");
+      await pose($unit, "anim-die", 700);
+    } else {
+      await pose($unit, "anim-hurt", 360);
+      await wait(speed(200));
+    }
   }
 
   /** The bot's line in a bubble above its unit; it stays a moment after the board is redrawn. */
@@ -567,41 +898,49 @@ $(function () {
     const c = tileCenter([Number(tile.dataset.x), Number(tile.dataset.y)]);
     if (!c) return;
     const $bubble = $(`<div class="fx-speech" style="${team(a.player)}">${esc(a.text)}</div>`).appendTo("#fx");
-    const lift = c.size * 0.55 + $bubble.outerHeight() / 2 + 8;
+    const lift = c.size * 0.55 + $bubble.outerHeight() / 2 + 10;
     // keep the bubble inside the board horizontally
     const half = $bubble.outerWidth() / 2, maxX = $("#board-wrap")[0].scrollWidth;
     const x = Math.max(half + 2, Math.min(maxX - half - 2, c.x));
     const y = Math.max($bubble.outerHeight() / 2 + 2, c.y - lift);
     const pos = { x, y };
+    Sound.play("select", 0.4);
     runOnce($bubble, [
       { transform: `${at(pos, 0, 8)} scale(0.85)`, opacity: 0 },
       { transform: at(pos), opacity: 1, offset: 0.08 },
       { transform: at(pos), opacity: 1, offset: 0.85 },
       { transform: at(pos, 0, -6), opacity: 0 },
-    ], { duration: REDUCED_MOTION ? 2200 : 2800, easing: "ease-out", fill: "forwards" });
+    ], { duration: REDUCED_MOTION ? 2200 : 2800, easing: "steps(28, end)", fill: "forwards" });
     await wait(900);  // time to read it before the next bot turn starts
   }
 
   function showGameOver() {
     const winner = state.winner;
     $("#winner-text").text(winner === null ? "Draw" : `${state.players[winner].name} wins!`);
-    $("#winner-sprite")
-      .toggleClass("d-none", winner === null)
-      .attr("style", winner === null ? "" : `--sprite:${spriteUrl("boss")}; ${team(winner)}`);
+    const $sprite = $("#winner-sprite").toggleClass("d-none", winner === null).removeClass("px-ready");
+    if (winner !== null) {
+      $sprite.attr({ style: `--sprite:${spriteUrl("boss")}; ${team(winner)}`, "data-px": "boss", "data-team": winner });
+      $sprite[0].removeAttribute("data-color");
+      Pixels.hydrate($sprite[0]);
+    }
     $("#winner-subtext").text(`After ${plural(state.round, "round")}.`);
+    const botWon = winner !== null && state.players[winner].bot;
+    Sound.play(botWon ? "lose" : "win");
     gameOverModal.show();
   }
 
-  // Events
+  // ------------------------------------------------------------------ events
   $("#start-form").on("submit", (e) => { e.preventDefault(); startGame(); });
+  $("input[name=mode]").on("change", () => Sound.play("blip", 0.5));
   $("#turn-info").on("click", "#btn-watch-continue", () => {
     watchFailed = false;
     renderTurn();
     watchStep(generation);
   });
-  $("#btn-new-game").on("click", showStart);
+  $("#btn-new-game").on("click", () => { Sound.play("blip"); showStart(); });
   $("#btn-modal-new-game").on("click", () => { gameOverModal.hide(); showStart(); });
   $("#btn-end-turn").on("click", () => sendIntent({ type: "end_turn" }));
+  $("#btn-sound").on("click", () => { Sound.unlock(); Sound.toggle(); });
   $("#btn-copy-link").on("click", () => {
     navigator.clipboard.writeText(location.href)
       .then(() => toast("Link copied - open it anywhere to continue this game.", "success"))
@@ -617,7 +956,9 @@ $(function () {
     .on("mouseleave", () => setHover(null));
 
   $(document).on("keydown", (e) => {
-    if (!state || state.watching || $(e.target).is("input, select, textarea") || $(".modal.show").length) return;
+    if ($(e.target).is("input, select, textarea") || $(".modal.show").length) return;
+    if (e.key === "m" || e.key === "M") { Sound.unlock(); Sound.toggle(); return; }
+    if (!state || state.watching) return;
     if (["e", "E", " "].includes(e.key)) { e.preventDefault(); sendIntent({ type: "end_turn" }); }
   });
 
@@ -626,6 +967,10 @@ $(function () {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => state && renderBoard(), 120);
   });
+
+  Pixels.hydrate();
+  SPRITES.forEach((type) => PLAYER_COLORS.forEach((hex) => Pixels.get(type, hex)));  // draw them before a game starts
+  Pixels.loadSheets().then((any) => { if (any) rerender(); });
 
   const gameId = urlGameId();
   if (gameId) loadGame(gameId); else showStart();

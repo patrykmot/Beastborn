@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ game_title }}</title>
   <link rel="icon" href="/static/img/units/boss.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/vendor/silkscreen/silkscreen-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/vendor/silkscreen/silkscreen-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
   <link rel="stylesheet" href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/static/css/beastborn.css">
@@ -13,13 +15,16 @@
 
 <nav class="navbar bg-body-tertiary border-bottom px-3">
   <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="/">
-    <span class="sprite brand-icon"></span> {{ game_name }}
+    <span class="sprite brand-icon" data-px="boss" data-color="#e2b830"></span> {{ game_name }}
     <span class="fw-normal text-secondary small">v{{ game_version }}</span>
   </a>
   <div class="d-flex align-items-center gap-2">
     <span id="game-badge" class="badge text-bg-secondary d-none" title="Game id"></span>
     <button id="btn-copy-link" class="btn btn-sm btn-outline-secondary d-none" title="Copy link to this game">
       <i class="bi bi-link-45deg"></i> Copy link
+    </button>
+    <button id="btn-sound" class="btn btn-sm btn-outline-secondary" title="Sound on/off (M)" aria-pressed="true">
+      <i class="bi bi-volume-up-fill"></i>
     </button>
     <button id="btn-new-game" class="btn btn-sm btn-success"><i class="bi bi-plus-lg"></i> New game</button>
   </div>
@@ -33,11 +38,11 @@
         <div class="card-body p-4">
           <div class="text-center mb-3">
             <div class="start-art mb-2">
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/archer.svg); --team:#d6483f"></span>
-              <span class="sprite sprite-xl" style="--sprite:url(/static/img/units/boss.svg); --team:#d6483f"></span>
-              <span class="start-vs text-secondary fw-bold">vs</span>
-              <span class="sprite sprite-xl" style="--sprite:url(/static/img/units/boss.svg); --team:#3e7cde"></span>
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/big_rat.svg); --team:#3e7cde"></span>
+              <span class="sprite sprite-lg" data-px="archer" data-team="0" style="--sprite:url(/static/img/units/archer.svg); --team:#d6483f"></span>
+              <span class="sprite sprite-xl" data-px="boss" data-team="0" style="--sprite:url(/static/img/units/boss.svg); --team:#d6483f"></span>
+              <span class="start-vs text-secondary">vs</span>
+              <span class="sprite sprite-xl face-left" data-px="boss" data-team="1" style="--sprite:url(/static/img/units/boss.svg); --team:#3e7cde"></span>
+              <span class="sprite sprite-lg face-left" data-px="big_rat" data-team="1" style="--sprite:url(/static/img/units/big_rat.svg); --team:#3e7cde"></span>
             </div>
             <h1 class="h3 mb-1">New game</h1>
             <p class="text-secondary small mb-0">One on one on a 10×10 map: hot-seat, or against the bot. No dice: energy, terrain and height decide every fight.</p>
@@ -70,6 +75,7 @@
       <div id="board-wrap">
         <div id="board"></div>
         <div id="fx" aria-hidden="true"></div>
+        <div id="tooltip" class="d-none" role="tooltip"></div>
       </div>
     </div>
 
@@ -96,14 +102,9 @@
       <div class="card log-card">
         <div class="card-header py-1 small text-secondary d-flex justify-content-between">
           <span>Log</span>
-          <span class="text-body-tertiary">LMB move · attack &nbsp;|&nbsp; E/Space end turn</span>
+          <span class="text-body-tertiary text-normal">click: move · attack &nbsp;|&nbsp; E/Space: end turn &nbsp;|&nbsp; M: sound</span>
         </div>
         <ul id="log" class="list-group list-group-flush small"></ul>
-      </div>
-
-      <div class="card">
-        <div class="card-header py-1 small text-secondary">Hover</div>
-        <div id="hover-info" class="card-body py-2 small"></div>
       </div>
     </div>
   </section>
@@ -111,7 +112,7 @@
 
 <footer class="text-center small text-secondary py-2 border-top">
   Icons by Delapouite, Lorc &amp; Sbed — <a href="https://game-icons.net" class="link-secondary">game-icons.net</a> — CC BY 3.0 ·
-  jQuery · Bootstrap
+  Silkscreen font (OFL) · ZzFX sound · jQuery · Bootstrap
 </footer>
 
 <div id="toasts" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
