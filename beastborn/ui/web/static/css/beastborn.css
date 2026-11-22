@@ -218,6 +218,7 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
   pointer-events: none;
 }
 .unit.boss { --body: calc(var(--tile) * 0.94); }
+.unit.boss.knight { --body: calc(var(--tile) * 0.8); }  /* the helm fills its whole icon: a bit smaller looks the same size */
 .unit .pedestal {
   position: absolute;
   left: 50%;

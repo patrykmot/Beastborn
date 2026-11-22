@@ -10,6 +10,7 @@ Source: <https://game-icons.net> / <https://github.com/game-icons/icons>, taken 
 | File | Icon | Author |
 |---|---|---|
 | `img/units/boss.svg` | ogre | Delapouite |
+| `img/units/knight.svg` | black-knight-helm (the Boss of a human player, web UI only) | Delapouite |
 | `img/units/big_rat.svg` | rat | Delapouite |
 | `img/units/peasant.svg` | farmer | Delapouite |
 | `img/units/archer.svg` | archer | Delapouite |

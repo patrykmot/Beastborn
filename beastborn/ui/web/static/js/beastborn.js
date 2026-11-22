@@ -8,7 +8,8 @@
  * bot unit turn at a time (bot-step), animates it, shows what the bot says, and repeats until a human
  * is to move. Only "New game" (and "Copy link") work meanwhile.
  *
- * Sprites: a unit type listed in img/units/sheets/sheets.json is drawn from its PNG sprite sheet (rows idle, attack,
+ * Sprites: the Boss of a human-played side looks like a knight (img/units/knight.svg), the bot's Boss is the ogre.
+ * A unit type (or "knight") listed in img/units/sheets/sheets.json is drawn from its PNG sprite sheet (rows idle, attack,
  * hurt). Every other type is drawn from its SVG icon, turned into a small pixel sprite in a canvas (Pixels below),
  * so the game renders cleanly before any sheet exists. Sound: ZzFX (vendor/zzfx), loaded on the first click or key;
  * music: music/intro.m4a (start screen) and music/fight.m4a (game), looped. The gear menu in the navbar sets both
@@ -19,8 +20,20 @@ $(function () {
 
   console.info(document.title);
 
-  const PLAYER_COLORS = ["#d6483f", "#3e7cde"];  // Player 1, Player 2
-  const SPRITES = new Set(["boss", "big_rat", "peasant", "archer"]);  // types with an SVG in img/units
+  /** A CSS colour as #rrggbb (the pixel sprites need numbers). */
+  function toHex(cssColor, fallback) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.fillStyle = fallback;
+    ctx.fillStyle = cssColor || fallback;  // an invalid colour is ignored and the fallback stays
+    return /^#[0-9a-f]{6}$/i.test(ctx.fillStyle) ? ctx.fillStyle : fallback;
+  }
+  // Team colours come from --player-1 / --player-2 in index.html (the one place to change them)
+  const rootStyle = getComputedStyle(document.documentElement);
+  const PLAYER_COLORS = [
+    toHex(rootStyle.getPropertyValue("--player-1").trim(), "#eab308"),  // Player 1, the good side
+    toHex(rootStyle.getPropertyValue("--player-2").trim(), "#9333ea"),  // Player 2 or the bot, the bad side
+  ];
+  const SPRITES = new Set(["boss", "knight", "big_rat", "peasant", "archer"]);  // pictures in img/units
   const MIN_TILE = 28, MAX_TILE = 64, TILE_STEP = 16;  // tiles snap to multiples of 16 px: crisp 16x16 textures
   const BOT_SEAT = 1;        // "Player vs Bot": the bot plays Player 2, the human moves first
   const IDLE_MS = 1200;      // one idle bob (CSS idle-bob)
@@ -49,7 +62,7 @@ $(function () {
   const Settings = (() => {
     const KEY = "beastborn.audio";
     const CHANNELS = ["music", "sfx"];
-    const DEFAULT_VOLUME = 50;
+    const DEFAULT_VOLUME = { music: 10, sfx: 50 };  // until the player changes them
     let saved = null;
     try { saved = JSON.parse(store.get(KEY) || "null"); } catch (err) { saved = null; }
     const values = {};
@@ -58,7 +71,7 @@ $(function () {
       const volume = Number(s.volume);
       values[channel] = {
         on: typeof s.on === "boolean" ? s.on : true,
-        volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : DEFAULT_VOLUME,
+        volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : DEFAULT_VOLUME[channel],
       };
     }
     if (!saved && store.get("beastborn.muted") === "1") values.sfx.on = false;  // the old sound on / off switch
@@ -362,6 +375,13 @@ $(function () {
   // ------------------------------------------------------------------ helpers
   const esc = (text) => $("<div>").text(String(text)).html();
   const color = (player) => PLAYER_COLORS[player];
+  /** Dark or light text, whichever reads better on a team colour (gold needs dark text). */
+  const inkOn = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 ? "#14161b" : "#fff";
+  };
+  const teamBadge = (player, text) =>
+    `<span class="badge" style="background:${color(player)}; color:${inkOn(color(player))}">${text}</span>`;
   const team = (player) => `--team:${color(player)}`;
   const key = (x, y) => `${x},${y}`;
   const pct = (value, max) => Math.max(0, Math.min(100, Math.round((100 * value) / max)));
@@ -381,11 +401,16 @@ $(function () {
     };
   })();
 
+  /** A human-played side's Boss is drawn as a knight (the bot keeps the ogre). Only the picture changes. */
+  const bossLook = (owner) => (state && state.players[owner] && !state.players[owner].bot ? "knight" : "boss");
+  const look = (unit) => (unit.type === "boss" ? bossLook(unit.owner) : unit.type);
+
   /** A small sprite for cards and the tooltip: pixel art when ready, else the SVG mask, else the unit's letter. */
   function spriteHtml(unit, owner = unit.owner, extraClass = "") {
-    if (!SPRITES.has(unit.type)) return `<span class="letter px-font">${esc(unit.code)}</span>`;
-    const url = Pixels.get(unit.type, color(owner), rerender);
-    const style = `--sprite:${spriteUrl(unit.type)}; ${team(owner)}${url ? `; --px:url(${url})` : ""}`;
+    const type = look(unit);
+    if (!SPRITES.has(type)) return `<span class="letter px-font">${esc(unit.code)}</span>`;
+    const url = Pixels.get(type, color(owner), rerender);
+    const style = `--sprite:${spriteUrl(type)}; ${team(owner)}${url ? `; --px:url(${url})` : ""}`;
     return `<span class="sprite ${url ? "px-ready" : ""} ${extraClass}" style="${style}"></span>`;
   }
 
@@ -603,15 +628,17 @@ $(function () {
     if (facesLeft(u)) classes.push("face-left");
     const now = performance.now();
     const poseStyle = `--idle-delay:-${Math.round((now + u.id * 397) % IDLE_MS)}ms`;
-    const sheet = Pixels.sheet(u.type);
+    const type = look(u);
+    if (type === "knight") classes.push("knight");
+    const sheet = Pixels.sheet(type);
     let body;
     if (sheet) {
       const period = sheet.idle * 160;
       body = `<div class="body sheet" style="--sheet:url(${sheet.url}); --sheet-cols:${sheet.cols}; ` +
         `--n-idle:${sheet.idle}; --n-attack:${sheet.attack}; --n-hurt:${sheet.hurt}; ` +
         `--sheet-delay:-${Math.round((now + u.id * 211) % period)}ms"></div>`;
-    } else if (SPRITES.has(u.type)) {
-      const url = Pixels.get(u.type, color(u.owner), rerender);
+    } else if (SPRITES.has(type)) {
+      const url = Pixels.get(type, color(u.owner), rerender);
       body = `<div class="body" style="${url ? `--px:url(${url})` : ""}"></div>`;
     } else {
       body = `<div class="body"><span class="letter">${esc(u.code)}</span></div>`;
@@ -678,7 +705,7 @@ $(function () {
         <div class="d-flex align-items-center gap-2 mb-1">
           ${spriteHtml(u)}
           <strong>${esc(u.name)}</strong>
-          <span class="badge" style="background:${color(u.owner)}">P${u.owner + 1}</span>
+          ${teamBadge(u.owner, `P${u.owner + 1}`)}
           ${u.boss ? '<span class="badge text-bg-warning">Boss</span>' : ""}
         </div>
         <div class="mb-1">
@@ -759,7 +786,7 @@ $(function () {
     if (h.unit) {
       const owner = state.players[h.unit.owner];
       html += `<div class="tt-row mt-1">${spriteHtml(h.unit)}<span class="tt-title">${esc(h.unit.name)}</span>` +
-        `<span class="badge" style="background:${color(h.unit.owner)}">${esc(owner ? `P${owner.index + 1}` : "")}</span></div>` +
+        `${teamBadge(h.unit.owner, esc(owner ? `P${owner.index + 1}` : ""))}</div>` +
         `<div><span class="tt-num text-danger">${h.unit.hp}/${h.unit.max_hp}</span> HP · ` +
         `<span class="tt-num tt-en">${h.unit.energy}/${h.unit.max_en}</span> EN` +
         (h.unit.effects.some((e) => e.kind === "venom") ? ' · <span class="text-success">poisoned</span>' : "") + "</div>";
@@ -1031,7 +1058,8 @@ $(function () {
     $("#winner-text").text(winner === null ? "Draw" : `${state.players[winner].name} wins!`);
     const $sprite = $("#winner-sprite").toggleClass("d-none", winner === null).removeClass("px-ready");
     if (winner !== null) {
-      $sprite.attr({ style: `--sprite:${spriteUrl("boss")}; ${team(winner)}`, "data-px": "boss", "data-team": winner });
+      const boss = bossLook(winner);
+      $sprite.attr({ style: `--sprite:${spriteUrl(boss)}; ${team(winner)}`, "data-px": boss, "data-team": winner });
       $sprite[0].removeAttribute("data-color");
       Pixels.hydrate($sprite[0]);
     }
@@ -1043,7 +1071,19 @@ $(function () {
 
   // ------------------------------------------------------------------ events
   $("#start-form").on("submit", (e) => { e.preventDefault(); startGame(); });
-  $("input[name=mode]").on("change", () => Sound.play("blip", 0.5));
+  /** Start screen: Player 2's Boss is the knight when a human plays it, the ogre when the bot does. */
+  function syncStartBoss() {
+    const boss = $("input[name=mode]:checked").val() === "pvp" ? "knight" : "boss";
+    const el = $("#start-boss-2")[0];
+    if (!el || el.dataset.px === boss) return;
+    el.dataset.px = boss;
+    el.classList.remove("px-ready");
+    el.style.setProperty("--sprite", spriteUrl(boss));
+    el.style.removeProperty("--px");
+    Pixels.hydrate(el);
+  }
+  $("input[name=mode]").on("change", () => { syncStartBoss(); Sound.play("blip", 0.5); });
+  syncStartBoss();
   $("#turn-info").on("click", "#btn-watch-continue", () => {
     watchFailed = false;
     renderTurn();

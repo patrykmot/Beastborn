@@ -215,7 +215,7 @@ def test_index_and_all_referenced_static_files_exist(client):
     js = (STATIC_DIR / "js" / "beastborn.js").read_text(encoding="utf-8")
     referenced = set(re.findall(r'(?:src|href)="/static/([^"]+)"', html))
     referenced |= set(re.findall(r"url\(/static/([^)]+)\)", html + css))
-    referenced |= {f"img/units/{name}.svg" for name in re.findall(r'"(boss|big_rat|peasant|archer)"', js)}
+    referenced |= {f"img/units/{name}.svg" for name in re.findall(r'"(boss|knight|big_rat|peasant|archer)"', js)}
     assert referenced, "nothing found - regexes broken?"
     for rel in sorted(referenced):
         assert (STATIC_DIR / rel).is_file(), rel

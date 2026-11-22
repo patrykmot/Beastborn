@@ -10,6 +10,13 @@
   <link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
   <link rel="stylesheet" href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/static/css/beastborn.css">
+  <!-- Team colours: the only place they are set (board, sprites, start screen, badges). Any CSS colour works. -->
+  <style>
+    :root {
+      --player-1: #eab308;  /* Player 1, the good side (the knight): Radiant Gold */
+      --player-2: #9333ea;  /* Player 2 or the bot, the bad side (the ogre): Venom Purple */
+    }
+  </style>
 </head>
 <body class="d-flex flex-column min-vh-100">
 
@@ -61,11 +68,11 @@
         <div class="card-body p-4">
           <div class="text-center mb-3">
             <div class="start-art mb-2">
-              <span class="sprite sprite-lg" data-px="archer" data-team="0" style="--sprite:url(/static/img/units/archer.svg); --team:#d6483f"></span>
-              <span class="sprite sprite-xl" data-px="boss" data-team="0" style="--sprite:url(/static/img/units/boss.svg); --team:#d6483f"></span>
+              <span class="sprite sprite-lg" data-px="archer" data-team="0" style="--sprite:url(/static/img/units/archer.svg); --team:var(--player-1)"></span>
+              <span class="sprite sprite-xl" data-px="knight" data-team="0" style="--sprite:url(/static/img/units/knight.svg); --team:var(--player-1)"></span>
               <span class="start-vs text-secondary">vs</span>
-              <span class="sprite sprite-xl face-left" data-px="boss" data-team="1" style="--sprite:url(/static/img/units/boss.svg); --team:#3e7cde"></span>
-              <span class="sprite sprite-lg face-left" data-px="big_rat" data-team="1" style="--sprite:url(/static/img/units/big_rat.svg); --team:#3e7cde"></span>
+              <span id="start-boss-2" class="sprite sprite-xl face-left" data-px="boss" data-team="1" style="--sprite:url(/static/img/units/boss.svg); --team:var(--player-2)"></span>
+              <span class="sprite sprite-lg face-left" data-px="big_rat" data-team="1" style="--sprite:url(/static/img/units/big_rat.svg); --team:var(--player-2)"></span>
             </div>
             <h1 class="h3 mb-1">New game</h1>
             <p class="text-secondary small mb-0">One on one on a 10×10 map: hot-seat, or against the bot. No dice: energy, terrain and height decide every fight.</p>
