@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Pure data model. No game rules, no pygame."""
 from beastborn.domain.board import Board
 from beastborn.domain.effects import EffectKind, EffectSpec, StatusEffect

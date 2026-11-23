@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* Beastborn web client (jQuery + Bootstrap), pixel-art edition.
  *
  * The server owns all game state, including which unit acts now (the game picks it, players
@@ -56,6 +58,86 @@ $(function () {
     get(name) { try { return window.localStorage.getItem(name); } catch (err) { return null; } },
     set(name, value) { try { window.localStorage.setItem(name, value); } catch (err) { /* private mode */ } },
   };
+
+  // ------------------------------------------------------------------ translations (labels from GET /api/labels/<language>)
+  /** Every text on the page comes from the server's labels_<language>.json. Default: the browser's language
+   * (Polish -> pl, anything else -> en); the settings menu changes it, kept in localStorage. */
+  const I18n = (() => {
+    const KEY = "beastborn.lang";
+    const LANGUAGES = ["en", "pl"];
+    const detect = () => {
+      const wanted = (navigator.languages && navigator.languages[0]) || navigator.language || "en";
+      return String(wanted).toLowerCase().startsWith("pl") ? "pl" : "en";
+    };
+    let language = LANGUAGES.includes(store.get(KEY)) ? store.get(KEY) : detect();
+    let labels = {};
+    let plurals = new Intl.PluralRules(language);
+    const loaded = {};  // language -> labels, fetched once
+
+    const fill = (template, params, show) =>
+      template.replace(/\{(\w+)\}/g, (match, name) => (name in params ? show(params[name]) : match));
+    const plain = (value) => (value && typeof value === "object" ? TX(value) : String(value));
+
+    /** The label of ``key`` with its {placeholders} filled (a parameter may be a Text JSON from the server). */
+    function T(key, params = {}, fallback = undefined) {
+      return fill(labels[key] ?? fallback ?? key, params, plain);
+    }
+    /** A plural label: key.one / key.few / key.many / key.other, chosen for ``count`` in this language. */
+    function TN(key, count, params = {}) {
+      const form = `${key}.${plurals.select(count)}`;
+      return T(form in labels ? form : `${key}.other`, { count, ...params });
+    }
+    /** A Text JSON from the server: {key, params, fallback}. */
+    function TX(text) {
+      return text ? T(text.key, text.params || {}, text.fallback) : "";
+    }
+    /** As HTML: the label escaped, the parameters inserted as given (they are HTML already). */
+    function TH(key, html = {}) {
+      return fill(esc(labels[key] ?? key), html, String);
+    }
+
+    /** Puts labels into the static page: data-i18n (text), data-i18n-title / -placeholder / -aria-label. */
+    function apply(root = document) {
+      const set = (attr, write) => $(root).find(`[${attr}]`).each(function () {
+        const text = labels[this.getAttribute(attr)];
+        if (text !== undefined) write(this, text);
+      });
+      set("data-i18n", (el, text) => { el.textContent = text; });
+      set("data-i18n-title", (el, text) => { el.title = text; });
+      set("data-i18n-placeholder", (el, text) => { el.placeholder = text; });
+      set("data-i18n-aria-label", (el, text) => { el.setAttribute("aria-label", text); });
+      $("[data-lang]").each(function () { $(this).toggleClass("active", this.dataset.lang === language); });
+    }
+
+    /** Fetches the labels of ``wanted`` (once) and shows the page in it. Keeps the old labels if that fails. */
+    async function use(wanted) {
+      if (!LANGUAGES.includes(wanted)) wanted = "en";
+      try {
+        if (!loaded[wanted]) {
+          const response = await fetch(`/api/labels/${wanted}`);
+          if (!response.ok) throw new Error(`labels ${wanted}: ${response.status}`);
+          loaded[wanted] = (await response.json()).labels;
+        }
+      } catch (err) {
+        console.warn("labels unavailable", err);
+        return false;
+      }
+      language = wanted;
+      labels = loaded[wanted];
+      plurals = new Intl.PluralRules(language);
+      document.documentElement.lang = language;
+      apply();
+      return true;
+    }
+
+    function choose(wanted) {
+      store.set(KEY, wanted);
+      return use(wanted);
+    }
+
+    return { T, TN, TX, TH, use, choose, apply, get language() { return language; } };
+  })();
+  const { T, TN, TX, TH } = I18n;
 
   // ------------------------------------------------------------------ audio settings (kept in localStorage)
   /** Music and sound effects: each can be switched on / off and has a volume 0-100. */
@@ -225,6 +307,10 @@ $(function () {
     $(`#set-${channel}-vol`).on("input", function () { Settings.set(channel, { volume: Number(this.value) }); });
   }
   $("#set-sfx-vol").on("change", () => Sound.play("blip"));  // hear the new level on release
+  $("[data-lang]").on("click", function () {
+    Sound.play("blip");
+    I18n.choose(this.dataset.lang).then(() => { if (state) render(); });
+  });
 
   /** M: everything off, or (when all is off) everything back on. */
   function toggleAllSound() {
@@ -367,9 +453,10 @@ $(function () {
 
   function errorText(xhr) {
     const detail = xhr.responseJSON && xhr.responseJSON.detail;
+    if (xhr.status === 404) return T("ui.error.expired");
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail) && detail.length) return detail[0].msg;
-    return xhr.status ? `Server error (${xhr.status})` : "Cannot reach the server";
+    return xhr.status ? T("ui.error.server", { status: xhr.status }) : T("ui.error.offline");
   }
 
   // ------------------------------------------------------------------ helpers
@@ -385,7 +472,11 @@ $(function () {
   const team = (player) => `--team:${color(player)}`;
   const key = (x, y) => `${x},${y}`;
   const pct = (value, max) => Math.max(0, Math.min(100, Math.round((100 * value) / max)));
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const playerName = (p) => (p.label ? TX(p.label) : p.name);
+  const unitName = (u) => T(`unit.${u.type}`, {}, u.name);
+  const effectName = (kind) => T(`effect.${kind}`, {}, kind);
+  const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+  const shortName = (player) => T("ui.player.short", { number: player + 1 });
   const spriteUrl = (type) => `url(/static/img/units/${type}.svg)`;
   const $tile = (x, y) => $(`#board .tile[data-x=${x}][data-y=${y}]`);
   const $unitEl = (id) => $(`#board .unit[data-unit=${id}]`);
@@ -482,10 +573,10 @@ $(function () {
     state = newState;
     seenSeq = state.actions.seq;
     if (urlGameId() !== state.game_id) history.replaceState(null, "", `/?game=${state.game_id}`);
-    $("#game-badge").text(state.game_id.slice(0, 8)).attr("title", `Game ${state.game_id}`);
+    $("#game-badge").text(state.game_id.slice(0, 8)).attr("title", T("ui.game_title", { id: state.game_id }));
     showScreen(true);
     render();
-    if (state.message.error && state.message.text) toast(state.message.text);
+    if (state.message.error && state.message.text) toast(TX(state.message.text));
     if (state.active_unit !== lastActiveUnit) {
       lastActiveUnit = state.active_unit;
       if (state.human_turn && state.phase !== "game_over") Sound.play("select", 0.7);
@@ -555,7 +646,7 @@ $(function () {
     api.get(id)
       .done(setState)
       .fail((xhr) => {
-        toast(xhr.status === 404 ? "That game has expired or does not exist." : errorText(xhr), "warning");
+        toast(errorText(xhr), "warning");
         showStart();
       })
       .always(() => setBusy(false));
@@ -667,17 +758,18 @@ $(function () {
     const active = state.players[state.active_player];
     const unit = state.units.find((u) => u.id === state.active_unit);
     $("#turn-info").html(
-      chipHtml(active.index, esc(active.name), "active") +
-      (unit ? ` <span class="ms-1">${esc(unit.name)}</span>` : "") +
-      ` <span class="ms-1 text-secondary px-font small">R${state.round}</span>` +
-      ` <span class="badge text-bg-dark border ms-1" title="Score of ${esc(active.name)}: enemy HP lost (Boss HP x10) + height of own units">` +
+      chipHtml(active.index, esc(playerName(active)), "active") +
+      (unit ? ` <span class="ms-1">${esc(unitName(unit))}</span>` : "") +
+      ` <span class="ms-1 text-secondary px-font small">${esc(T("ui.turn.round", { round: state.round }))}</span>` +
+      ` <span class="badge text-bg-dark border ms-1" title="${esc(T("ui.turn.score_title", { player: playerName(active) }))}">` +
       `<i class="bi bi-trophy-fill text-warning"></i> ${state.score}</span>` +
       watchBadge()
     );
-    $("#seed-info").text(state.seed === null ? "" : `seed ${state.seed}`);
+    $("#seed-info").text(state.seed === null ? "" : T("ui.turn.seed", { seed: state.seed }));
     $("#players").html(state.players.map((p) => chipHtml(
       p.index,
-      `${p.bot ? '<i class="bi bi-robot"></i> ' : ""}${esc(p.name)}: ${p.eliminated ? "out" : plural(p.units, "unit")}`,
+      (p.bot ? '<i class="bi bi-robot"></i> ' : "") +
+        esc(p.eliminated ? T("ui.player.out", { player: playerName(p) }) : TN("ui.player.units", p.units, { player: playerName(p) })),
       p.eliminated ? "eliminated" : ""
     )).join(""));
   }
@@ -686,9 +778,9 @@ $(function () {
     if (!state.watching) return "";
     if (watchFailed) {
       return ` <button id="btn-watch-continue" class="btn btn-sm btn-warning py-0 ms-1">` +
-        `<i class="bi bi-play-circle"></i> Continue</button>`;
+        `<i class="bi bi-play-circle"></i> ${esc(T("ui.turn.continue"))}</button>`;
     }
-    return ` <span class="badge text-bg-info ms-1 bot-thinking"><i class="bi bi-robot"></i> Thinking... ` +
+    return ` <span class="badge text-bg-info ms-1 bot-thinking"><i class="bi bi-robot"></i> ${esc(T("ui.turn.thinking"))} ` +
       `<span class="spinner-border" role="status" aria-hidden="true"></span></span>`;
   }
 
@@ -703,28 +795,29 @@ $(function () {
 
   function unitCard(u) {
     const def = u.current_def !== u.def
-      ? `<span class="num">${u.current_def}</span> <span class="text-secondary">(base ${u.def}, terrain)</span>`
+      ? `<span class="num">${u.current_def}</span> <span class="text-secondary">${esc(T("ui.unit.def_terrain", { base: u.def }))}</span>`
       : `<span class="num">${u.def}</span>`;
-    const effects = u.effects.map((e) => `<span class="badge text-bg-success">${esc(e.kind)} ${e.magnitude} · ${e.turns}t</span>`).join(" ");
-    const onHit = u.on_hit.map((k) => `<span class="badge text-bg-dark border">on hit: ${esc(k)}</span>`).join(" ");
+    const effects = u.effects.map((e) => `<span class="badge text-bg-success">` +
+      `${esc(T("ui.unit.effect", { effect: effectName(e.kind), magnitude: e.magnitude, turns: e.turns }))}</span>`).join(" ");
+    const onHit = u.on_hit.map((k) => `<span class="badge text-bg-dark border">${esc(T("ui.unit.on_hit", { effect: effectName(k) }))}</span>`).join(" ");
     return `
       <div class="unit-card">
         <div class="d-flex align-items-center gap-2 mb-1">
           ${spriteHtml(u)}
-          <strong>${esc(u.name)}</strong>
-          ${teamBadge(u.owner, `P${u.owner + 1}`)}
-          ${u.boss ? '<span class="badge text-bg-warning">Boss</span>' : ""}
+          <strong>${esc(unitName(u))}</strong>
+          ${teamBadge(u.owner, esc(shortName(u.owner)))}
+          ${u.boss ? `<span class="badge text-bg-warning">${esc(T("ui.unit.boss"))}</span>` : ""}
         </div>
         <div class="mb-1">
           ${statRow("bi-heart-fill text-danger", "bg-success", u.hp, u.max_hp)}
           ${statRow("bi-lightning-charge-fill text-info", "bg-info", u.energy, u.max_en, ` <span class="text-secondary">+${u.reg_en}</span>`)}
         </div>
         <div class="stats small">
-          <span>ATK <strong class="num">${u.atk}</strong></span>
-          <span>DEF ${def}</span>
-          <span>Range <span class="num">${u.range}</span>${u.range > 1 ? ' <i class="bi bi-bullseye" title="Ranged: damage depends on distance"></i>' : ""}</span>
-          <span>Attack <span class="num">${u.en_atk}</span> EN</span>
-          ${u.move_penalty ? `<span class="text-warning">Slow: +${u.move_penalty} EN per step</span>` : ""}
+          <span>${esc(T("ui.unit.atk"))} <strong class="num">${u.atk}</strong></span>
+          <span>${esc(T("ui.unit.def"))} ${def}</span>
+          <span>${esc(T("ui.unit.range"))} <span class="num">${u.range}</span>${u.range > 1 ? ` <i class="bi bi-bullseye" title="${esc(T("ui.unit.ranged_title"))}"></i>` : ""}</span>
+          <span>${TH("ui.unit.attack_cost", { cost: `<span class="num">${u.en_atk}</span>` })}</span>
+          ${u.move_penalty ? `<span class="text-warning">${esc(T("ui.unit.slow", { penalty: u.move_penalty }))}</span>` : ""}
         </div>
         <div class="mt-1">${effects} ${onHit}</div>
       </div>`;
@@ -733,26 +826,26 @@ $(function () {
   function renderActive() {
     const u = state.units.find((unit) => unit.id === state.active_unit);
     if (!u) {
-      $("#active-info").html('<span class="text-secondary">Game over.</span>');
+      $("#active-info").html(`<span class="text-secondary">${esc(T("ui.active.game_over"))}</span>`);
       return;
     }
     if (state.watching) {
-      $("#active-info").html(unitCard(u) + '<div class="small text-secondary mt-1"><i class="bi bi-eye"></i> Watching the bot play…</div>');
+      $("#active-info").html(unitCard(u) + '<div class="small text-secondary mt-1"><i class="bi bi-eye"></i> ' + esc(T("ui.active.watching")) + '</div>');
       return;
     }
     const moves = state.reachable.length;
     const inRange = state.targets.filter((t) => !t.move).length;
     const afterMove = state.targets.length - inRange;
-    const targets = `${plural(inRange, "target")} in range` + (afterMove ? ` · ${afterMove} after a move` : "");
-    $("#active-info").html(
-      unitCard(u) + `<div class="small text-secondary mt-1">${moves} reachable tiles · ${targets}</div>`
-    );
+    const summary = [TN("ui.active.reachable", moves), TN("ui.active.targets", inRange)];
+    if (afterMove) summary.push(T("ui.active.after_move", { count: afterMove }));
+    $("#active-info").html(unitCard(u) + `<div class="small text-secondary mt-1">${esc(summary.join(" · "))}</div>`);
   }
 
   function renderLog() {
     const $log = $("#log");
-    $log.html(state.log.map((line) => {
-      const turn = line.startsWith("---");
+    $log.html(state.log.map((entry) => {
+      const turn = entry.key === "log.round";
+      const line = TX(entry);
       return `<li class="list-group-item ${turn ? "turn-line" : ""}">${esc(turn ? line.replace(/-/g, "").trim() : line)}</li>`;
     }).join(""));
     $log.scrollTop($log[0].scrollHeight);
@@ -778,33 +871,37 @@ $(function () {
       }
       if (h.target) {
         const lethal = h.target.damage >= h.unit.hp;
-        $hovered.append(`<span class="dmg-pop ${lethal ? "lethal" : ""}">-${h.target.damage}${lethal ? " KO" : ""}</span>`);
+        $hovered.append(`<span class="dmg-pop ${lethal ? "lethal" : ""}">-${h.target.damage}${lethal ? ` ${esc(T("ui.ko"))}` : ""}</span>`);
       }
     }
     showTooltip(h, $hovered);
   }
 
   function showTooltip(h, $hovered) {
-    const elevation = h.tile.elevation ? ` · height ${h.tile.elevation}` : "";
+    const elevation = h.tile.elevation ? ` · ${T("ui.tooltip.height", { level: h.tile.elevation })}` : "";
+    const en = (cost) => `<span class="tt-num tt-en">${esc(T("ui.fx.en", { n: cost }))}</span>`;
     let html = `<div class="tt-head tt-row"><span class="tt-swatch ${esc(h.tile.terrain)}"></span>` +
-      `${esc(h.tile.terrain)}${elevation}</div>`;
-    if (h.tile.terrain === "mud") html += '<div class="text-secondary small">Slow to cross · DEF halved here</div>';
-    if (h.reach && !state.watching) html += `<div>Move <span class="tt-num tt-en">-${h.reach.cost} EN</span></div>`;
+      `${esc(T(`terrain.${h.tile.terrain}`, {}, h.tile.terrain) + elevation)}</div>`;
+    if (h.tile.terrain === "mud") html += `<div class="text-secondary small">${esc(T("ui.tooltip.mud"))}</div>`;
+    if (h.reach && !state.watching) html += `<div>${TH("ui.tooltip.move", { cost: en(h.reach.cost) })}</div>`;
     if (h.unit) {
-      const owner = state.players[h.unit.owner];
-      html += `<div class="tt-row mt-1">${spriteHtml(h.unit)}<span class="tt-title">${esc(h.unit.name)}</span>` +
-        `${teamBadge(h.unit.owner, esc(owner ? `P${owner.index + 1}` : ""))}</div>` +
-        `<div><span class="tt-num text-danger">${h.unit.hp}/${h.unit.max_hp}</span> HP · ` +
-        `<span class="tt-num tt-en">${h.unit.energy}/${h.unit.max_en}</span> EN` +
-        (h.unit.effects.some((e) => e.kind === "venom") ? ' · <span class="text-success">poisoned</span>' : "") + "</div>";
+      html += `<div class="tt-row mt-1">${spriteHtml(h.unit)}<span class="tt-title">${esc(unitName(h.unit))}</span>` +
+        `${teamBadge(h.unit.owner, esc(shortName(h.unit.owner)))}</div>` +
+        `<div>${TH("ui.tooltip.unit_stats", {
+          hp: `<span class="tt-num text-danger">${h.unit.hp}/${h.unit.max_hp}</span>`,
+          en: `<span class="tt-num tt-en">${h.unit.energy}/${h.unit.max_en}</span>`,
+        })}` +
+        (h.unit.effects.some((e) => e.kind === "venom") ? ` · <span class="text-success">${esc(T("ui.tooltip.poisoned"))}</span>` : "") +
+        "</div>";
     }
     if (h.target && !state.watching) {
       const t = h.target;
       const hpAfter = Math.max(0, h.unit.hp - t.damage);
-      if (t.move) html += `<div>Moves <span class="tt-num tt-en">-${t.move.cost} EN</span>, then attacks</div>`;
-      html += `<div class="tt-hit"><i class="bi bi-crosshair"></i> Hit <span class="tt-num">-${t.damage}</span> HP → ` +
-        `<span class="tt-num">${hpAfter}</span>${hpAfter === 0 ? " <strong>KO</strong>" : ""}</div>` +
-        `<div class="tt-formula">${esc(t.formula)}</div>`;
+      if (t.move) html += `<div>${TH("ui.tooltip.move_then_attack", { cost: en(t.move.cost) })}</div>`;
+      html += `<div class="tt-hit"><i class="bi bi-crosshair"></i> ` +
+        TH("ui.tooltip.hit", { damage: `<span class="tt-num">-${t.damage}</span>`, hp: `<span class="tt-num">${hpAfter}</span>` }) +
+        `${hpAfter === 0 ? ` <strong>${esc(T("ui.ko"))}</strong>` : ""}</div>` +
+        `<div class="tt-formula">${esc(TX(t.formula))}</div>`;
     }
     const $tt = $("#tooltip").html(html).removeClass("d-none");
     const wrap = $("#board-wrap")[0], tile = $hovered[0];
@@ -947,7 +1044,7 @@ $(function () {
     await run($unit[0], frames, { duration, easing: "linear" });
     $from.css("z-index", "");
     $unit.appendTo($tile(last[0], last[1])); // shoot / strike find the attacker on its new tile
-    if (a.cost) floatText(last, `-${a.cost} EN`, "en");
+    if (a.cost) floatText(last, T("ui.fx.en", { n: a.cost }), "en");
   }
 
   /** Ranged: the shooter draws, an arrow flies along an arc and sticks in the target. */
@@ -1008,11 +1105,11 @@ $(function () {
     ], { duration: speed(320), easing: "steps(5, end)", fill: "forwards" });
 
     Sound.play(a.damage > 0 ? "hit" : "blip");
-    if (a.damage > 0) floatText(a.to, `-${a.damage} HP`, `hp ${a.damage >= 8 ? "big" : ""}`);
+    if (a.damage > 0) floatText(a.to, T("ui.fx.hp", { n: a.damage }), `hp ${a.damage >= 8 ? "big" : ""}`);
     else floatText(a.to, "0", "zero");
     const $target = unitAt(a.to);
     if (a.killed) {
-      floatText(a.to, "KO!", "ko", 250);
+      floatText(a.to, T("ui.fx.ko"), "ko", 250);
       Sound.play("die");
       await pose($target, "anim-die", 700);
     } else {
@@ -1026,8 +1123,7 @@ $(function () {
   async function tick(a) {
     const $unit = $unitEl(a.unit_id).length ? $unitEl(a.unit_id) : unitAt(a.at);
     Sound.play(a.effect === "venom" ? "venom" : "hurt");
-    const name = a.effect.charAt(0).toUpperCase() + a.effect.slice(1);
-    floatText(a.at, `-${a.amount} ${name}`, a.effect === "venom" ? "venom" : "hp");
+    floatText(a.at, T("ui.fx.effect", { n: a.amount, effect: capitalize(effectName(a.effect)) }), a.effect === "venom" ? "venom" : "hp");
     if (a.killed) {
       Sound.play("die");
       await pose($unit, "anim-die", 700);
@@ -1043,7 +1139,7 @@ $(function () {
     if (!tile) return;
     const c = tileCenter([Number(tile.dataset.x), Number(tile.dataset.y)]);
     if (!c) return;
-    const $bubble = $(`<div class="fx-speech" style="${team(a.player)}">${esc(a.text)}</div>`).appendTo("#fx");
+    const $bubble = $(`<div class="fx-speech" style="${team(a.player)}">${esc(TX(a.text))}</div>`).appendTo("#fx");
     const lift = c.size * 0.55 + $bubble.outerHeight() / 2 + 10;
     // keep the bubble inside the board horizontally
     const half = $bubble.outerWidth() / 2, maxX = $("#board-wrap")[0].scrollWidth;
@@ -1062,7 +1158,7 @@ $(function () {
 
   function showGameOver() {
     const winner = state.winner;
-    $("#winner-text").text(winner === null ? "Draw" : `${state.players[winner].name} wins!`);
+    $("#winner-text").text(winner === null ? T("ui.over.draw") : T("ui.over.wins", { player: playerName(state.players[winner]) }));
     const $sprite = $("#winner-sprite").toggleClass("d-none", winner === null).removeClass("px-ready");
     if (winner !== null) {
       const boss = bossLook(winner);
@@ -1070,7 +1166,7 @@ $(function () {
       $sprite[0].removeAttribute("data-color");
       Pixels.hydrate($sprite[0]);
     }
-    $("#winner-subtext").text(`After ${plural(state.round, "round")}.`);
+    $("#winner-subtext").text(TN("ui.over.rounds", state.round));
     const botWon = winner !== null && state.players[winner].bot;
     Sound.play(botWon ? "lose" : "win");
     gameOverModal.show();
@@ -1101,7 +1197,7 @@ $(function () {
   $("#btn-end-turn").on("click", () => sendIntent({ type: "end_turn" }));
   $("#btn-copy-link").on("click", () => {
     navigator.clipboard.writeText(location.href)
-      .then(() => toast("Link copied - open it anywhere to continue this game.", "success"))
+      .then(() => toast(T("ui.toast.link_copied"), "success"))
       .catch(() => toast(location.href, "secondary"));
   });
 
@@ -1130,6 +1226,11 @@ $(function () {
   SPRITES.forEach((type) => PLAYER_COLORS.forEach((hex) => Pixels.get(type, hex)));  // draw them before a game starts
   Pixels.loadSheets().then((any) => { if (any) rerender(); });
 
-  const gameId = urlGameId();
-  if (gameId) loadGame(gameId); else showStart();
+  const reveal = () => document.documentElement.classList.remove("i18n-loading");
+  setTimeout(reveal, 1500);  // never stay hidden, even if the labels cannot be loaded
+  I18n.use(I18n.language).finally(() => {
+    reveal();
+    const gameId = urlGameId();
+    if (gameId) loadGame(gameId); else showStart();
+  });
 });

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Web API tests (Flask test client - no browser needed)."""
 import re
 from dataclasses import replace
@@ -12,7 +14,7 @@ from beastborn.game import custom_game
 from beastborn.control import BotPlayerController, RandomAllFindActionStrategy
 from beastborn.ui.web.app import create_app
 from beastborn.ui.web.sessions import SessionStore
-from tests.conftest import KING, SOLDIER
+from tests.conftest import KING, SOLDIER, en
 
 pytestmark = pytest.mark.usefixtures("scenario_rules")  # tests/conftest.py
 
@@ -60,7 +62,7 @@ def test_create_game_state_shape(client):
     start = min(unit["max_en"], C.STARTING_ENERGY)
     assert unit["owner"] == 0 and unit["energy"] == min(unit["max_en"], start + unit["reg_en"])
     assert state["reachable"] and state["targets"] == []
-    assert state["message"] == {"text": "", "error": False}
+    assert state["message"] == {"text": None, "error": False}
 
 
 def test_every_game_is_two_players_on_10x10(client):
@@ -144,7 +146,7 @@ def test_move_the_active_unit(client):
     moved = next(u for u in state["units"] if u["id"] == unit["id"])
     assert (moved["x"], moved["y"]) == (dest["x"], dest["y"])
     assert moved["energy"] == unit["energy"] - dest["cost"]
-    assert any("moved" in line for line in state["log"])
+    assert any("moved" in en(line) for line in state["log"])
 
 
 def test_end_turn_passes_to_the_next_players_unit(client):
@@ -152,14 +154,14 @@ def test_end_turn_passes_to_the_next_players_unit(client):
     first = state["active_unit"]
     state = intent(client, state["game_id"], type="end_turn")
     assert state["active_player"] == 1 and active_unit(state)["owner"] == 1
-    assert state["log"][-1].endswith("waits") and state["active_unit"] != first
+    assert en(state["log"][-1]).endswith("waits") and state["active_unit"] != first
 
 
 def test_other_own_unit_cannot_be_chosen(client):
     state = new(client)
     other = next(u for u in state["units"] if u["owner"] == 0 and u["id"] != state["active_unit"])
     after = intent(client, state["game_id"], type="click", x=other["x"], y=other["y"])
-    assert after["message"]["error"] and "now it is" in after["message"]["text"]
+    assert after["message"]["error"] and "now it is" in en(after["message"]["text"])
     assert after["active_unit"] == state["active_unit"] and after["units"] == state["units"]
 
 
@@ -168,7 +170,7 @@ def test_rejected_action_reports_error_and_keeps_state(client):
     enemy = next(u for u in state["units"] if u["owner"] == 1)
     before = {u["id"]: (u["x"], u["y"], u["hp"], u["energy"]) for u in state["units"]}
     state = intent(client, state["game_id"], type="click", x=enemy["x"], y=enemy["y"])  # far away
-    assert state["message"]["error"] and "range" in state["message"]["text"]
+    assert state["message"]["error"] and "range" in en(state["message"]["text"])
     assert {u["id"]: (u["x"], u["y"], u["hp"], u["energy"]) for u in state["units"]} == before
 
 
@@ -196,12 +198,13 @@ def test_attack_and_game_over(client, store):
     state = client.get(f"/api/games/{gid}").json
     assert state["active_unit"] == 1
     assert state["targets"] == [
-        {"unit_id": 3, "damage": 3, "formula": "4 - 1 = 3", "blocked": False, "move": None}
+        {"unit_id": 3, "damage": 3, "formula": state["targets"][0]["formula"], "blocked": False, "move": None}
     ]
+    assert en(state["targets"][0]["formula"]) == "4 - 1 = 3"
     state = intent(client, gid, type="click", x=2, y=1)
     assert state["phase"] == "game_over" and state["winner"] == 0
     assert state["players"][1]["eliminated"] and state["players"][1]["units"] == 0
-    assert state["log"][-1] == "Player 1 wins!"
+    assert en(state["log"][-1]) == "Player 1 wins!"
     state = intent(client, gid, type="end_turn")  # ignored after game over
     assert state["phase"] == "game_over"
 
@@ -293,7 +296,7 @@ def test_watch_the_bot_play(client):
         speech += [s for s in state["actions"]["steps"] if s["kind"] == "say"]
     assert not state["watching"] and state["human_turn"] and state["active_player"] == 0
     assert speech and speech[0]["player"] == 1 and speech[0]["text"]
-    assert any(line.startswith(f'{state["players"][1]["name"]}: "') for line in state["log"])
+    assert any(en(line).startswith(f'{state["players"][1]["name"]}: "') for line in state["log"])
 
 
 def test_bot_in_the_first_seat_starts(client):

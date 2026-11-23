@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Train the AI move-ordering network (``AIFindActionStrategy``) by playing games, with logs to follow progress.
 
 Run from the project root::

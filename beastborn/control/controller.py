@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Who decides the moves for a player.
 
 Humans act through a frontend. A bot implements ``choose_command`` for the GSM's active unit

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Every constant of the Beastborn package, in one place.
 
 This module is a leaf: it imports nothing from ``beastborn``, so any layer (domain, engine,
@@ -26,6 +28,9 @@ PACKAGE_DIR: Final[Path] = Path(__file__).resolve().parent
 PROJECT_DIR: Final[Path] = PACKAGE_DIR.parent
 DEFAULT_UNITS_FILE: Final[Path] = PACKAGE_DIR / "data" / "units.json"
 STATIC_DIR: Final[Path] = PACKAGE_DIR / "ui" / "web" / "static"
+LABELS_DIR: Final[Path] = PACKAGE_DIR / "data"  # labels_<language>.json: every text a player sees (beastborn/i18n.py)
+LANGUAGES: Final[tuple[str, ...]] = ("en", "pl")  # a new language = its labels file + its code here
+DEFAULT_LANGUAGE: Final[str] = "en"
 
 # ====================================================================== board / terrain
 # Text symbol -> TerrainType value, used by Board.from_strings() and str(board).
@@ -120,7 +125,6 @@ BOT_WORKERS: Final[int | None] = None  # processes for one bot search: None = al
 BOT_WIN_SCORE: Final[int] = 1_000_000  # search value of a won game (a lost one = minus this); far above any score
 MAX_BOTS: Final[int] = 1  # bots per game
 BOT_NAME_TEMPLATE: Final[str] = "Player {number} (Bot)"  # number = index + 1
-BOT_LINES_FILE: Final[Path] = PACKAGE_DIR / "data" / "bot_lines.json"  # what the bot says, by mood
 
 # ====================================================================== AI (control/ai_find_action_strategy.py)
 # A small tinygrad network rates the board after each possible action; the bot's strategy lists actions best first.
@@ -226,7 +230,7 @@ BOOTSTRAP_VERSION: Final[str] = "5.3.3"
 BOOTSTRAP_ICONS_VERSION: Final[str] = "1.11.3"
 GAME_ICONS_VERSION: Final[str] = "1.2.4"
 ZZFX_VERSION: Final[str] = "1.4.0"
-SILKSCREEN_VERSION: Final[str] = "5.3.0"  # @fontsource/silkscreen (the Google Font, SIL OFL 1.1)
+PIXELIFY_VERSION: Final[str] = "5.3.0"  # @fontsource/pixelify-sans: the page's pixel font (Google Font, SIL OFL 1.1)
 
 # target file (relative to STATIC_DIR) -> download URL
 VENDOR_FILES: Final[Mapping[str, str]] = MappingProxyType({
@@ -241,11 +245,11 @@ VENDOR_FILES: Final[Mapping[str, str]] = MappingProxyType({
         f"{CDN}/bootstrap-icons@{BOOTSTRAP_ICONS_VERSION}/font/fonts/bootstrap-icons.woff",
     "vendor/zzfx/ZzFX.js": f"{CDN}/zzfx@{ZZFX_VERSION}/ZzFX.js",
     **{
-        f"vendor/silkscreen/silkscreen-latin-{weight}-normal.woff2":
-            f"{CDN}/@fontsource/silkscreen@{SILKSCREEN_VERSION}/files/silkscreen-latin-{weight}-normal.woff2"
-        for weight in (400, 700)
+        f"vendor/pixelify-sans/pixelify-sans-{subset}-{weight}-normal.woff2":
+            f"{CDN}/@fontsource/pixelify-sans@{PIXELIFY_VERSION}/files/pixelify-sans-{subset}-{weight}-normal.woff2"
+        for subset in ("latin", "latin-ext") for weight in (400, 700)
     },
-    "vendor/silkscreen/OFL.txt": f"{CDN}/@fontsource/silkscreen@{SILKSCREEN_VERSION}/LICENSE",
+    "vendor/pixelify-sans/OFL.txt": f"{CDN}/@fontsource/pixelify-sans@{PIXELIFY_VERSION}/LICENSE",
 })
 GAME_ICONS_JSON: Final[str] = f"{CDN}/@iconify-json/game-icons@{GAME_ICONS_VERSION}/icons.json"
 GAME_ICONS_DEFAULT_SIZE: Final[int] = 512

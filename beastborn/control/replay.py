@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """``ReplayController``: a player that plays the commands of a recorded game (BGN, game/bgn.py)."""
 from __future__ import annotations
 

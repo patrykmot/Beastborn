@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Terrain types and tiles.
 
 Only *names* live here. How a terrain affects movement cost or defence is a rule,

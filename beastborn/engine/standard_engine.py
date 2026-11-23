@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The standard Calculation Engine.
 
 Movement follows the game design document. Combat follows docs/game_mechanics.md

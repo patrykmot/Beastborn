@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Listeners: objects the Game State Machine tells about every change of its command log.
 
 Give them to ``GameStateMachine(state, engine, listeners=[...])`` or ``gsm.add_listener(listener)``. The GSM calls

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Beastborn Game Notation: the format, GSM listeners, recording games, and replaying them through Interaction."""
 import dataclasses
 import random
@@ -221,7 +223,7 @@ def test_a_recorded_game_replays_exactly(tmp_path, whole_turns):
         pass
     assert copy.command_log == gsm.command_log
     assert same_game(copy.view(), gsm.view()) and copy.view().winner == gsm.view().winner
-    assert ui.log[-1].endswith("wins!")
+    assert str(ui.log[-1]).endswith("wins!")
     assert replay(loaded).command_log == gsm.command_log
 
 

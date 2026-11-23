@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """In-memory game sessions: one Interaction (and so one GameStateMachine) per game id.
 
 Sessions live in the server process only: run a single worker; a restart drops all games.

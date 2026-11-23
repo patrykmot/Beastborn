@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Commands: the only way the UI or a bot can change the game.
 
 Commands always act on behalf of the active player. Every command is a ``Command`` with a ``kind``

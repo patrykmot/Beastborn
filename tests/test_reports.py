@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Balance report (beastborn/reports/report.py): fight simulation, matrix and a GUI smoke test."""
 import json
 from dataclasses import replace

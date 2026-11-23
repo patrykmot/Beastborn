@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The Game State Machine (GSM).
 
 Owns all state changes: validates commands, asks the Calculation Engine for numbers,

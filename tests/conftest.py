@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Shared test units and rule helpers.
 
 Tests never read the stats in beastborn/data/units.json (they change with every rebalance). They use the units below:
@@ -115,3 +117,10 @@ def roster():
 def fixed_units(monkeypatch):
     """new_game() without a roster (also behind the web API) uses FIXED_UNITS, not units.json."""
     monkeypatch.setattr("beastborn.game.setup.load_roster", lambda path=None: fixed_roster())
+
+
+def en(text_json):
+    """A text from the web API (``Text`` JSON, beastborn/i18n.py) in English."""
+    from beastborn.i18n import Text
+
+    return str(Text.from_json(text_json))

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """AI move ordering: a small tinygrad network rates the board after each action; the actions come best first.
 
 ``AIFindActionStrategy`` lists the same actions as its base strategy (default ``AllFindActionStrategy``), sorted by

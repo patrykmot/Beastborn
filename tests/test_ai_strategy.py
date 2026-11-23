@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """AIFindActionStrategy: the same actions as its base, best first by a tinygrad afterstate network; never changes the
 game. The order never changes the bot's search value. LEARNING mode: replay memory, training, save / load."""
 import os

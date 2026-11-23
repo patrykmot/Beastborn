@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Live training monitor: charts and statistics of ``tools/train_ai_bot.py`` runs, epoch by epoch, and a viewer
 of the games it played.
 

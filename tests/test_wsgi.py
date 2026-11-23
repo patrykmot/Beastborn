@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """PythonAnywhere WSGI entry point (gercio_eu_pythonanywhere_com_wsgi.py)."""
 import importlib.util
 import shutil

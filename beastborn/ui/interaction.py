@@ -1,10 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Frontend-neutral presenter: turns intents into GSM commands for the active unit (the GSM picks it)."""
 from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
 
-from beastborn.constant import LOG_HISTORY
+from beastborn.constant import DEFAULT_LANGUAGE, LOG_HISTORY
 from beastborn.control.bot import BotPlayerController
 from beastborn.control.controller import HumanController, PlayerController
 from beastborn.domain.position import Position
@@ -16,8 +18,9 @@ from beastborn.game.pathfinding import PathInfo
 from beastborn.game.state import Phase
 from beastborn.game.state_machine import GameStateMachine
 from beastborn.game.view import GameView, UnitView
+from beastborn.i18n import Text, core_error, load_labels, raw, t
 from beastborn.ui.interface import ClickTile, EndTurn, HoverTile, Quit, UIIntent
-from beastborn.ui.text import describe, round_header, unit_label
+from beastborn.ui.text import describe, player_label, round_header, unit_label
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,12 @@ class BotSpeech:
     seq: int  # number of the command it talks about
     player: int
     unit_id: int  # the unit that played the turn
-    text: str
+    text: Text
+
+
+def bot_line(said: str) -> Text:
+    """What a bot said: its label key (``bot.attack.3``), or a plain text (e.g. test lines) shown as it is."""
+    return t(said) if said in load_labels(DEFAULT_LANGUAGE) else raw(said)
 
 
 Step = MoveAnimation | AttackAnimation | EffectAnimation | BotSpeech
@@ -79,9 +87,9 @@ class Interaction:
         self.gsm: GameStateMachine = gsm
         self.controllers: dict[int, PlayerController] = controllers or {}
         self.hovered: Position | None = None
-        self.message: str = ""
+        self.message: Text | None = None  # str(message) = English; the browser shows it in the player's language
         self.message_is_error: bool = False
-        self.log: deque[str] = deque(maxlen=LOG_HISTORY)
+        self.log: deque[Text] = deque(maxlen=LOG_HISTORY)
         self.action_seq: int = 0  # number of accepted commands so far
         # moves, attacks and bot speech since the last player input or bot turn, in the order they happened
         self.last_actions: list[Step] = []
@@ -91,7 +99,7 @@ class Interaction:
         self._reachable: dict[Position, PathInfo] = {}
         self._plans: dict[int, AttackPlan] = {}
         self._score: int = gsm.score(self._view.active_player)
-        self.log.append(f"Seed {self._view.seed}" if self._view.seed is not None else "Custom game")
+        self.log.append(t("log.seed", seed=self._view.seed) if self._view.seed is not None else t("log.custom_game"))
         self.log.append(round_header(self._view.round))
 
     # ------------------------------------------------------------------ derived state
@@ -209,9 +217,9 @@ class Interaction:
         elif clicked is None and pos in self.reachable:
             self.submit(MoveCommand(active.id, pos))
         elif clicked is not None and clicked.id != active.id:
-            self._say(f"Units act in turn: now it is {unit_label(self.view, active.id)}", error=True)
+            self._say(t("msg.wrong_unit", unit=unit_label(self.view, active.id)), error=True)
         else:
-            self._say("")
+            self._say(None)
 
     def tick(self) -> bool:
         """Let the non-human controller (bot) whose turn it is play one command. True = it did.
@@ -230,10 +238,11 @@ class Interaction:
         self.last_actions = []
         if not self.submit(command):
             return False
-        text: str | None = controller.last_message if isinstance(controller, BotPlayerController) else None
-        if text and unit_id is not None:
+        said: str | None = controller.last_message if isinstance(controller, BotPlayerController) else None
+        if said and unit_id is not None:
+            text: Text = bot_line(said)
             self.last_actions.append(BotSpeech(self.action_seq, player, unit_id, text))
-            self.log.append(f'{self.view.players[player].name}: "{text}"')
+            self.log.append(t("log.says", player=player_label(self.view, player), text=text))
         return True
 
     def submit(self, command: Command) -> bool:
@@ -242,9 +251,9 @@ class Interaction:
         if result.events:  # a WrapperCommand rejected part-way keeps what it already did
             self._record(result.events, before)
         if not result.ok:
-            self._say(result.error or "Not allowed", error=True)
+            self._say(core_error(result.error) if result.error else t("msg.not_allowed"), error=True)
             return False
-        self._say("")
+        self._say(None)
         return True
 
     def _record(self, events: tuple[ev.GameEvent, ...], before: GameView) -> None:
@@ -264,7 +273,7 @@ class Interaction:
                         self.action_seq, ticked.id, ticked.owner, event.kind.value, event.amount, ticked.position,
                         event.hp_after <= 0,
                     ))
-            line: str | None = describe(event, before, after)
+            line: Text | None = describe(event, before, after)
             if line:
                 self.log.append(line)
 
@@ -287,5 +296,5 @@ class Interaction:
         )
 
 
-    def _say(self, text: str, error: bool = False) -> None:
+    def _say(self, text: Text | None, error: bool = False) -> None:
         self.message, self.message_is_error = text, error

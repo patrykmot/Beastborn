@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The bot player: alpha-beta search (ALG) over whole unit turns.
 
 One ply = one unit turn: every action from the bot's ``FindActionStrategy`` (``find_all_possible_actions(gsm)``,
@@ -138,7 +140,7 @@ class BotPlayerController(PlayerController):
             raise ValueError("The search depth must be at least 1")
         self.depth: int = depth
         self.workers: int = max(1, workers or C.BOT_WORKERS or os.cpu_count() or 1)
-        self.last_message: str | None = None  # what the bot says about the command it chose last
+        self.last_message: str | None = None  # what it says about its last command: a label key (bot.attack.3)
         self.last_value: int | None = None  # search value of that command (for logs, tests and future moods)
         self.last_moves: int = 0  # moves calculated (submitted and rolled back) to choose that command
         self._rng: random.Random = rng or random.Random()

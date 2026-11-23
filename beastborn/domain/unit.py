@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Unit definitions (static stats) and unit state (mutable, owned by the GSM)."""
 from __future__ import annotations
 

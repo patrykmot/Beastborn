@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 import json
 
 import pytest
@@ -8,7 +10,9 @@ from beastborn.domain import EffectKind, Position, StatusEffect
 from beastborn.game import new_game
 from beastborn.ui.interaction import Interaction
 from beastborn.ui.interface import ClickTile
+from beastborn.i18n import raw
 from beastborn.ui.web.serializers import render
+from tests.conftest import en
 
 pytestmark = pytest.mark.usefixtures("scenario_rules")  # tests/conftest.py
 
@@ -34,11 +38,11 @@ def test_effects_and_log_limit():
     gsm = new_game(seed=1)
     gsm._state.units[2].effects = (StatusEffect(EffectKind.VENOM, 1, 2),)
     ui = Interaction(gsm)
-    ui.log.extend(f"line {i}" for i in range(100))
+    ui.log.extend(raw(f"line {i}") for i in range(100))
     state = render("x", ui)
     unit = next(u for u in state["units"] if u["id"] == 2)
     assert unit["effects"] == [{"kind": "venom", "magnitude": 1, "turns": 2}]
-    assert len(state["log"]) == LOG_LINES and state["log"][-1] == "line 99"
+    assert len(state["log"]) == LOG_LINES and en(state["log"][-1]) == "line 99"
 
 
 def test_attacks_are_listed_for_animation():
@@ -61,7 +65,7 @@ def test_attacks_are_listed_for_animation():
         "from": [0, 0], "to": [2, 0], "ranged": True, "damage": damage, "killed": False, "energy": ARCHER.en_atk,
     }]}
     assert next(u for u in state["units"] if u["id"] == 1)["move_penalty"] == ARCHER.move_penalty
-    assert state["log"][-1].startswith(f"P1 Archer shot P2 Soldier for {damage}")
+    assert en(state["log"][-1]).startswith(f"P1 Archer shot P2 Soldier for {damage}")
 
     ui.handle(ClickTile(Position(2, 0)))  # killed; position comes from before the hit
     state = render("x", ui)
@@ -86,7 +90,7 @@ def test_targets_after_a_move_carry_the_move_and_the_walk_is_animated():
     ui.handle(EndTurn())  # both Kings wait: the Soldier (2) is next
     ui.handle(EndTurn())
     assert render("x", ui)["targets"] == [{
-        "unit_id": 4, "damage": 3, "formula": "4 - 1 = 3", "blocked": False,
+        "unit_id": 4, "damage": 3, "formula": {"key": "formula.attack", "params": {"atk": 4, "height": "", "range": "", "def": 1, "raw": "3", "result": ""}}, "blocked": False,
         "move": {"x": 2, "y": 1, "cost": 2 * C.EN_NT, "path": [[0, 1], [1, 1], [2, 1]]},
     }]
     ui.handle(ClickTile(Position(3, 1)))  # walks to (2,1), then hits
@@ -123,5 +127,5 @@ def test_bot_fields_and_speech_step():
     assert ui.tick()
     state = json.loads(json.dumps(render("g", ui)))
     say = state["actions"]["steps"][-1]
-    assert say == {"kind": "say", "seq": state["actions"]["seq"], "player": 0, "unit_id": say["unit_id"], "text": "hi"}
+    assert say == {"kind": "say", "seq": state["actions"]["seq"], "player": 0, "unit_id": say["unit_id"], "text": {"key": "raw", "params": {"text": "hi"}}}
     assert not state["watching"]

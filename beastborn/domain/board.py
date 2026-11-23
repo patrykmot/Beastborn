@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The battlefield grid. Terrain never changes after generation."""
 from __future__ import annotations
 

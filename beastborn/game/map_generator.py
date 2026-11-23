@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Random (seeded) battlefield generation.
 
 RNG is allowed here: it only shapes the map. Combat itself has no randomness.

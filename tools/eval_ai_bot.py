@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Check how strong the AI bot is: play games against an opponent that does not change, with no training.
 
 Run from the project root::

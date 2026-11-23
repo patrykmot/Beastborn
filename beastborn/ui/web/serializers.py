@@ -1,4 +1,10 @@
-"""Interaction -> JSON render model for the browser. Read-only: nothing is recomputed here."""
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Interaction -> JSON render model for the browser. Read-only: nothing is recomputed here.
+
+Texts (log, message, formulas, bot lines, player names) are ``Text`` JSON: ``{"key", "params", "fallback"}``,
+formatted by the browser in the player's language (labels from ``GET /api/labels/<language>``).
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -13,6 +19,7 @@ from beastborn.game.attack_plan import AttackPlan
 from beastborn.game.pathfinding import PathInfo
 from beastborn.game.view import GameView, UnitView
 from beastborn.ui.interaction import AttackAnimation, BotSpeech, EffectAnimation, Interaction, MoveAnimation, Step
+from beastborn.ui.text import attack_formula, player_label
 
 JSON = dict[str, Any]
 
@@ -64,6 +71,7 @@ def render(game_id: str, ui: Interaction) -> JSON:
             {
                 "index": p.index,
                 "name": p.name,
+                "label": player_label(view, p.index).to_json(),  # the name to show (translated when it is the default)
                 "bot": ui.is_bot(p.index),
                 "eliminated": p.eliminated,
                 "units": len(view.units_of(p.index)),
@@ -78,8 +86,8 @@ def render(game_id: str, ui: Interaction) -> JSON:
         # moves, attacks and bot speech since the last intent or bot step, in order, for animations;
         # "seq" lets a reloaded page skip ones it already saw
         "actions": {"seq": ui.action_seq, "steps": [_step_json(a) for a in ui.last_actions]},
-        "message": {"text": ui.message, "error": ui.message_is_error},
-        "log": list(ui.log)[-LOG_LINES:],
+        "message": {"text": ui.message.to_json() if ui.message is not None else None, "error": ui.message_is_error},
+        "log": [line.to_json() for line in list(ui.log)[-LOG_LINES:]],
     }
 
 
@@ -107,7 +115,7 @@ def _target_json(plan: AttackPlan) -> JSON:
     return {
         "unit_id": plan.target_id,
         "damage": result.damage,
-        "formula": result.formula(),
+        "formula": attack_formula(result).to_json(),
         "blocked": result.blocked,
         "move": move,
     }
@@ -115,7 +123,7 @@ def _target_json(plan: AttackPlan) -> JSON:
 
 def _step_json(a: Step) -> JSON:
     if isinstance(a, BotSpeech):
-        return {"kind": "say", "seq": a.seq, "player": a.player, "unit_id": a.unit_id, "text": a.text}
+        return {"kind": "say", "seq": a.seq, "player": a.player, "unit_id": a.unit_id, "text": a.text.to_json()}
     if isinstance(a, MoveAnimation):
         return {"kind": "move", "seq": a.seq, "unit_id": a.unit_id, "owner": a.owner, "path": [_xy(p) for p in a.path],
                 "cost": a.cost}

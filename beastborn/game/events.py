@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Events emitted by the Game State Machine. Frontends use them for logs and animations."""
 from __future__ import annotations
 

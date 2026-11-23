@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Draw the web client's pixel-art terrain textures (16x16 PNG tiles) into beastborn/ui/web/static/img/terrain/px/.
 
 The PNGs are committed, so this is only needed to change them:

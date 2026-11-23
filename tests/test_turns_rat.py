@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Exploration test (no assertions): which whole turns ``AllFindActionStrategy._turns`` lists for a rat.
 
 Board 7x7 flat grass. Big Rat (P0, id 1) in the middle at (3,3).

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Frontend-neutral replay of a recorded game (BGN, game/bgn.py): step forwards and backwards, jump anywhere.
 
 An ``Interaction`` with a ``ReplayController`` on every seat plays the record's entries one ``tick()`` at a time,
@@ -56,7 +58,8 @@ class Replay:
 
     @property
     def log(self) -> list[str]:
-        return list(self.interaction.log)
+        """The game log in English."""
+        return [str(line) for line in self.interaction.log]
 
     def scores(self) -> list[int]:
         """Board score of every player, in player order."""
@@ -70,7 +73,9 @@ class Replay:
         number: int = self.position + 1
         played: bool
         try:
-            played, reason = self.interaction.tick(), self.interaction.message  # message: why submit rejected it
+            played = self.interaction.tick()
+            message = self.interaction.message  # why submit rejected it
+            reason = str(message) if message is not None else ""
         except BgnError as error:
             played, reason = False, str(error)
         if not played:

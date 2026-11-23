@@ -147,7 +147,7 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     `{"kind": "say", "seq", "player", "unit_id", "text"}` step after a bot turn: the browser shows it as a speech
     bubble over the bot's unit (and the log has the line).
 - `static/`: `index.html`, `css/beastborn.css`, `js/beastborn.js` (jQuery), the pictures in `img/` and the vendored
-  libraries in `vendor/` (Bootstrap, jQuery, Bootstrap Icons, ZzFX, the Silkscreen pixel font).
+  libraries in `vendor/` (Bootstrap, jQuery, Bootstrap Icons, ZzFX, the Pixelify Sans pixel font).
   - The browser redraws the whole board from every state response. Tiles snap to 32 / 48 / 64 px so the 16x16 pixel
     textures (`img/terrain/px/`, drawn by `tools/make_pixel_tiles.py`) scale cleanly (`image-rendering: pixelated`).
     Raised tiles move up by one `--lift` per level and show a cliff face below them (faux 3D).
@@ -175,6 +175,15 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     in a game, looped HTML5 `Audio` that fades between tracks; it starts on the first click or key (browsers block
     it before) and pauses while the tab is hidden. The gear menu in the navbar switches music and effects on / off
     and sets their volumes (M: all on / off); the settings are kept in `localStorage` (`beastborn.audio`).
+  - Languages (`beastborn/i18n.py`): every text lives in `beastborn/data/labels_<language>.json` (`en`, `pl`; a flat
+    key -> text map with `{name}` placeholders and `.one` / `.few` / `.many` / `.other` plural forms). The page gets
+    them from `GET /api/labels/<language>` and formats everything itself (`I18n` in `beastborn.js`: `T`, `TN`
+    plurals, `TX`, `TH`; static HTML carries `data-i18n*` attributes). The server never formats text for the browser:
+    log lines, messages, attack formulas, bot lines and player names are `Text` JSON (`{key, params, fallback}`,
+    built in `ui/text.py` and `Interaction`), so switching the language redraws even the log. Rules errors of the GSM
+    stay English in the core; `core_error()` maps them to labels. Default language: the browser's (Polish -> `pl`,
+    else `en`); the gear menu changes it, kept in `localStorage` (`beastborn.lang`). The pixel font (Pixelify Sans)
+    has the Polish letters too. `str(text)` = English (tests, tools, `Replay.log`).
 
 ## Bots (`beastborn/control`)
 
@@ -224,8 +233,10 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     - Training: `tools/train_ai_bot.py` (self-play against a random or a frozen AI opponent, logs to the console and a
       file, continue with `--load`). A WORKING strategy can go to worker processes (they load the weights again).
 - After each of its turns the bot says something (`last_message`): `BotVoice` (`bot_voice.py`) picks a line by
-  `Mood` (`START` = its first turn, `ATTACK`, `DEFENSE` = moved or waited) from `beastborn/data/bot_lines.json`,
-  never the same line twice in a row. More text = more lines in the JSON; a new kind of message = a new `Mood` + key.
+  `Mood` (`START` = its first turn, `ATTACK`, `DEFENSE` = moved or waited) from the labels `bot.<mood>.<n>` in
+  `beastborn/data/labels_<language>.json`, never the same line twice in a row. `last_message` is the label key;
+  the browser shows it in the player's language. More text = more numbered labels (in every labels file); a new kind
+  of message = a new `Mood` + its labels.
 - **Several CPU cores** (`BOT_WORKERS`: None = all cores, 1 = one process; or `BotPlayerController(workers=...)`):
   the bot searches the first root action itself (its value = alpha), then sends the other root actions to a pool of
   worker processes (`spawn`, created on the first search and kept), one task each, searched with (alpha, +inf).

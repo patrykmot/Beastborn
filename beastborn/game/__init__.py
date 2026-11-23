@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Game State Machine (GSM): state, turn flow, commands and events. Must not import ui/pygame."""
 from beastborn.game.attack_plan import AttackPlan
 from beastborn.game.bgn import BgnError, GameRecord, read_bgn

@@ -1,9 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Flask web frontend.
 
 Run with ``python main.py`` (or ``flask --app beastborn.ui.web.app run``) and open http://127.0.0.1:8000.
 Each game lives in a server-side session keyed by its id; the browser only draws the
 returned state and sends intents (click / end_turn). While a bot plays (WatchState) the browser
 asks for one bot unit turn at a time (``POST /api/games/<id>/bot-step``) and shows it.
+Every text the page shows comes from ``GET /api/labels/<language>`` (beastborn/data/labels_<language>.json).
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ from beastborn.control.controller import PlayerController
 from beastborn.domain.board import Board
 from beastborn.game.setup import new_game
 from beastborn.game.state_machine import GameStateMachine
+from beastborn.i18n import load_labels
 from beastborn.ui.interaction import Interaction
 from beastborn.ui.interface import UIIntent
 from beastborn.ui.web.intents import InvalidIntent, to_intent
@@ -116,6 +120,13 @@ def create_app(store: SessionStore | None = None, bot_factory: BotFactory = defa
         return render_template(
             C.INDEX_FILE, game_name=C.GAME_NAME, game_version=C.GAME_VERSION, game_title=C.GAME_TITLE
         )
+
+    @app.get("/api/labels/<language>")
+    def get_labels(language: str) -> JSON:
+        """Every label (key -> text) of ``language``, for the browser; 404 for a language the game does not have."""
+        if language not in C.LANGUAGES:
+            abort(404, description=f"Unknown language '{language}': choose one of {', '.join(C.LANGUAGES)}")
+        return {"language": language, "languages": list(C.LANGUAGES), "labels": dict(load_labels(language))}
 
     @app.post("/api/games")
     def create_game() -> tuple[JSON, int]:

@@ -95,6 +95,7 @@ variable. The AI tests need it too; the rest of the game does not. Details: `doc
 | Preview | Hover: path + move cost, or exact damage on a target; a tooltip next to the tile shows terrain, unit and hit preview |
 | End turn (the unit waits, the next unit acts) | E / Space / button |
 | Music / effects | Gear button: on / off and volume for each (remembered in the browser); M: all sound on / off |
+| Language | Gear button: English / Polski (default: the browser's language, Polish → Polski, else English; remembered) |
 
 ## Project layout
 
@@ -107,7 +108,8 @@ beastborn/
   control/   player controllers: human, the alpha-beta bot (bot.py, bot_voice.py), AI move ordering, replay of a record
   ui/        frontend-neutral intents + presenter (interface.py, interaction.py, text.py), replay.py (watch a record)
     web/     Flask backend (sessions, JSON API) + static/ page (jQuery + Bootstrap)
-  data/      units.json, bot_lines.json, ai_bot.safetensors (AI network weights)
+  data/      units.json, labels_en.json / labels_pl.json (every text, bot lines included), ai_bot.safetensors (AI weights)
+  i18n.py    Text (label key + parameters) and the labels loader
   reports/   report.py - desktop balance report (tkinter)
 tests/       pytest suite (engine, GSM, map, UI, web API, balance report, architecture rules)
 tools/       fetch_assets.py - re-downloads vendor libraries and icons; train_ai_bot.py - trains the AI network;
@@ -121,7 +123,8 @@ gercio_eu_pythonanywhere_com_wsgi.py   PythonAnywhere WSGI entry point (producti
 
 | Method | Path | Body |
 |---|---|---|
-| `POST` | `/api/games` | `{"players": 2, "size": 12, "seed": null, "bots": [1]}` → new game state (`bots`: seats played by the bot; at most 1, only with 2 players; default none) |
+| `GET` | `/api/labels/{language}` | → `{"language", "languages", "labels": {key: text}}` (`en`, `pl`; 404 otherwise) |
+| `POST` | `/api/games` | `{"seed": null, "bots": [1]}` → new game state (always 2 players on 10x10; `bots`: seats played by the bot, at most 1, default none) |
 | `GET` | `/api/games/{id}` | → state |
 | `POST` | `/api/games/{id}/intents` | `{"type": "click", "x": 3, "y": 5}` / `{"type": "end_turn"}` → state |
 | `POST` | `/api/games/{id}/bot-step` | no body → the bot plays one unit turn (only while `watching`) → state |
@@ -130,8 +133,32 @@ gercio_eu_pythonanywhere_com_wsgi.py   PythonAnywhere WSGI entry point (producti
 ## Credits
 
 Icons by Delapouite, Lorc & Sbed from [game-icons.net](https://game-icons.net) (CC BY 3.0).
-jQuery, Bootstrap and Bootstrap Icons (MIT). See `beastborn/ui/web/static/CREDITS.md`.
+Pixelify Sans font (SIL OFL 1.1). jQuery, Bootstrap, Bootstrap Icons and ZzFX (MIT).
+Music made with Suno: [intro](https://suno.com/song/fb10f16a-0556-42f9-891b-bd7f930c8daa?sh=eWH9OwrQMnj4DoGS), [fight](https://suno.com/song/16c670d4-c8c3-4f61-b53d-6cbd05519d0c?sh=SRSmE8KxfvxHQYEI).
+Details: `beastborn/ui/web/static/CREDITS.md`.
 
 See [docs/architecture.md](docs/architecture.md) for how to swap the rules or the UI.
 
-Music from https://suno.com/song/fb10f16a-0556-42f9-891b-bd7f930c8daa?sh=eWH9OwrQMnj4DoGS and https://suno.com/song/16c670d4-c8c3-4f61-b53d-6cbd05519d0c?sh=SRSmE8KxfvxHQYEI
+## Languages
+
+Every text a player sees is in `beastborn/data/labels_en.json` and `labels_pl.json` (the ogre's lines too:
+`bot.<mood>.<n>`). Change a text there; a new line for the ogre = a new numbered key in both files. A new language =
+a new `labels_<code>.json` + its code in `LANGUAGES` (`beastborn/constant.py`) and in `I18n` (`beastborn.js`).
+`tests/test_i18n.py` checks that both files have the same keys and placeholders.
+
+## License
+
+Beastborn — Copyright (C) 2026 Patryk Motyczyński
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License in
+[LICENSE](LICENSE) for more details.
+
+Every source file says so in its first lines (`SPDX-License-Identifier: GPL-3.0-or-later`). Bundled third-party
+files keep their own licences, listed in `beastborn/ui/web/static/CREDITS.md`: the icons (CC BY 3.0), the font
+(SIL OFL 1.1), jQuery, Bootstrap, Bootstrap Icons and ZzFX (MIT). The music (`static/music/`) was made with Suno and
+is used under Suno's terms; it is not covered by the GPL.

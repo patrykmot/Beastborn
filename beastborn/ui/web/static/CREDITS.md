@@ -1,6 +1,10 @@
-# Third-party assets
+# Licences and credits
 
-All files below were downloaded with `tools/fetch_assets.py` (pinned versions).
+Beastborn itself (the code, the labels and the pixel-art terrain) is Copyright (C) 2026 Patryk Motyczyński and
+licensed under the GNU General Public License, version 3 or later: see `LICENSE` in the project root.
+
+The files below come from others and keep their own licences. Icons, libraries and the font were downloaded with
+`tools/fetch_assets.py` (pinned versions).
 
 ## Icons: game-icons.net (CC BY 3.0)
 
@@ -21,6 +25,7 @@ Source: <https://game-icons.net> / <https://github.com/game-icons/icons>, taken 
 | `img/effects/acid.svg` | acid | Sbed |
 
 The page footer shows the attribution: "Icons by Delapouite, Lorc & Sbed — game-icons.net — CC BY 3.0".
+Changes: the game recolours the icons in the team colours and draws them as small pixel sprites in the browser.
 
 ## Libraries (MIT)
 
@@ -31,11 +36,17 @@ The page footer shows the attribution: "Icons by Delapouite, Lorc & Sbed — gam
 | `vendor/bootstrap-icons/*` | [Bootstrap Icons](https://icons.getbootstrap.com) 1.11.3 (MIT) |
 | `vendor/zzfx/ZzFX.js` | [ZzFX](https://github.com/KilledByAPixel/ZzFX) 1.4.0 by Frank Force (MIT): the procedural sound effects |
 
-## Font: Silkscreen (SIL Open Font License 1.1)
+## Font: Pixelify Sans (SIL Open Font License 1.1)
 
-`vendor/silkscreen/*.woff2`: [Silkscreen](https://fonts.google.com/specimen/Silkscreen) by Jason Kottke, the Google Font
-as packaged in `@fontsource/silkscreen@5.3.0`. Licence text: `vendor/silkscreen/OFL.txt`.
+`vendor/pixelify-sans/*.woff2`: [Pixelify Sans](https://fonts.google.com/specimen/Pixelify+Sans) by Stefie Justprince,
+the Google Font as packaged in `@fontsource/pixelify-sans@5.3.0`: the pixel font of the page (headings, buttons,
+numbers) in every language. Licence text: `vendor/pixelify-sans/OFL.txt`.
 
 ## Pixel-art terrain
 
 `img/terrain/px/*.png`: drawn for Beastborn by `tools/make_pixel_tiles.py` (same licence as the game).
+
+## Music (not covered by the GPL)
+
+`music/intro.m4a` and `music/fight.m4a`: made with [Suno](https://suno.com)
+([intro](https://suno.com/song/fb10f16a-0556-42f9-891b-bd7f930c8daa?sh=eWH9OwrQMnj4DoGS), [fight](https://suno.com/song/16c670d4-c8c3-4f61-b53d-6cbd05519d0c?sh=SRSmE8KxfvxHQYEI)); used under Suno's terms of service.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Beastborn balance report: how the attack mechanic plays out between every pair of units.
 
 Run from the project root::

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """WSGI entry point for PythonAnywhere (https://gercio.eu.pythonanywhere.com).
 
 On PythonAnywhere the web app's WSGI file (/var/www/gercio_eu_pythonanywhere_com_wsgi.py,

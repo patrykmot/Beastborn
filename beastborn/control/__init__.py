@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Player controllers: humans, and the alpha-beta bot (with its action strategies). Must not import ui."""
 from beastborn.control.ai_find_action_strategy import AIFindActionStrategy, AIMode
 from beastborn.control.bot import BotPlayerController

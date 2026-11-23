@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Bot player: alpha-beta search (ALG) over whole unit turns, and its voice. Simple happy paths + the critical rule:
 the search never changes the game."""
 import multiprocessing
@@ -201,13 +203,15 @@ def test_voice_never_repeats_the_last_line():
     assert BotVoice({mood: ["only"] for mood in Mood}).line(Mood.START) == "only"  # one line: repeating is fine
 
 
-def test_bot_lines_file_has_every_mood(tmp_path):
+def test_bot_lines_are_labels_of_every_mood(monkeypatch):
     lines = load_bot_lines()
     assert set(lines) == set(Mood) and all(lines[mood] for mood in Mood)
-    broken = tmp_path / "lines.json"
-    broken.write_text('{"start": ["hi"], "attack": ["bonk"]}', encoding="utf-8")
-    with pytest.raises(ValueError, match="defense"):
-        load_bot_lines(broken)
+    assert lines[Mood.ATTACK][:2] == ("bot.attack.1", "bot.attack.2")  # label keys, in number order
+    for language in C.LANGUAGES:  # every language says the same lines
+        assert load_bot_lines(language) == lines
+    monkeypatch.setattr("beastborn.control.bot_voice.load_labels", lambda language: {"bot.start.1": "hi"})
+    with pytest.raises(ValueError, match="attack"):
+        load_bot_lines()
 
 
 # ---------------------------------------------------------------- several processes

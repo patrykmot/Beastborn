@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Complete mutable game state. Owned and mutated only by GameStateMachine."""
 from __future__ import annotations
 

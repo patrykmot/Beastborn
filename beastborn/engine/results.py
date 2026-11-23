@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Value objects passed between the Calculation Engine and the Game State Machine."""
 from __future__ import annotations
 
