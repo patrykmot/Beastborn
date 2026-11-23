@@ -550,6 +550,188 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 .card-header .text-normal { font-family: var(--bs-body-font-family); text-transform: none; letter-spacing: 0; }
 .sprite.face-left { transform: scaleX(-1); }
 
+/* ------------------------------------------------------------------ the end of a game against the bot
+   .ending.win: epic (white flash, the picture zooms in, golden rays and sparks, the title slams in)
+   .ending.lost: dramatic (out of black and grey, the camera shakes at "HA HA HA", red heartbeat, falling ash) */
+.ending { position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: #000; }
+.ending-camera, .ending-image, .ending-rays, .ending-shade, .ending-fx, .ending-flash { position: absolute; inset: 0; pointer-events: none; }
+.ending-image { background: center / cover no-repeat; image-rendering: pixelated; }
+.ending.win .ending-image { background-image: url(/static/img/win_game.jpg); }
+.ending.lost .ending-image { background-image: url(/static/img/lost_game.jpg); transform-origin: 70% 40%; }
+.ending-text {
+  position: absolute;
+  left: 50%;
+  top: 6vh;
+  width: min(92vw, 900px);
+  transform: translateX(-50%);
+  text-align: center;
+}
+.ending-title {
+  margin: 0;
+  font: 700 clamp(3rem, 11vw, 8rem) / 1 var(--px-font);
+  text-transform: uppercase;
+}
+.ending-sub, .ending-rounds {
+  margin: 0.6rem auto 0;
+  max-width: 680px;
+  padding: 6px 14px;
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  font-weight: 600;
+  color: #fff;
+  background: rgb(10 12 16 / 0.6);
+  box-shadow: 0 0 0 2px var(--ink);
+  opacity: 0;
+}
+.ending-rounds { display: inline-block; font-size: 0.95rem; color: var(--bs-secondary-color); }
+.ending-close {
+  position: absolute;
+  left: 50%;
+  bottom: 5vh;
+  min-width: 220px;
+  transform: translateX(-50%);
+  color: #fff;
+  background: rgb(10 12 16 / 0.85);
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--ink), 0 4px 0 rgb(0 0 0 / 0.5);
+  opacity: 0;
+  pointer-events: none;
+}
+.ending.play .ending-close { animation: ending-rise 0.6s ease-out forwards; pointer-events: auto; }
+.ending-close:hover, .ending-close:focus-visible { color: var(--ink); background: #fff; }
+@keyframes ending-rise {
+  from { opacity: 0; transform: translate(-50%, 30px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* --- win: epic */
+.ending.win .ending-title {
+  color: #ffd84d;
+  text-shadow: 0 5px 0 #7a4a00, 0 9px 0 rgb(0 0 0 / 0.5), 0 0 30px rgb(255 200 60 / 0.9);
+}
+.ending.win.play .ending-image {
+  animation: win-zoom 1.8s cubic-bezier(0.15, 0.8, 0.2, 1) both, ken-burns 26s ease-in-out 1.8s infinite alternate forwards;
+}
+.ending.win.play .ending-flash { background: #fff; animation: win-flash 1.2s ease-out forwards; }
+.ending.win .ending-rays {
+  background: repeating-conic-gradient(from 0deg at 50% 14%, rgb(255 220 120 / 0.22) 0deg 8deg, transparent 8deg 22deg);
+  mix-blend-mode: screen;
+  opacity: 0;
+  -webkit-mask: radial-gradient(circle at 50% 14%, #000 0, transparent 70%);
+  mask: radial-gradient(circle at 50% 14%, #000 0, transparent 70%);
+}
+.ending.win.play .ending-rays { animation: rays-in 1.5s ease-out 0.6s forwards, rays-spin 40s linear 0.6s infinite; }
+.ending.win.play .ending-title { animation: win-slam 0.9s cubic-bezier(0.3, 1.6, 0.5, 1) 0.9s both, win-glow 2.4s ease-in-out 1.8s infinite; }
+.ending.win.play .ending-sub { animation: ending-fade 0.8s ease-out 1.8s forwards; }
+.ending.win.play .ending-rounds { animation: ending-fade 0.8s ease-out 2.2s forwards; }
+.ending.win.play .ending-close { animation-delay: 2.6s; }
+@keyframes win-zoom {
+  from { transform: scale(1.4); filter: brightness(2.6) blur(8px); }
+  to { transform: scale(1); filter: none; }
+}
+@keyframes ken-burns {
+  from { transform: scale(1); }
+  to { transform: scale(1.07) translate(-1%, 1%); }
+}
+@keyframes win-flash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes rays-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rays-spin { to { transform: rotate(360deg); } }
+@keyframes win-slam {
+  0% { opacity: 0; transform: scale(4); }
+  60% { opacity: 1; transform: scale(0.92); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes win-glow {
+  0%, 100% { filter: drop-shadow(0 0 0 rgb(255 220 100 / 0)); }
+  50% { filter: drop-shadow(0 0 18px rgb(255 220 100 / 0.95)); }
+}
+@keyframes ending-fade {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.ending-fx .spark {
+  position: absolute;
+  bottom: -12px;
+  width: var(--s, 6px);
+  height: var(--s, 6px);
+  background: #ffe27a;
+  box-shadow: 0 0 8px #ffcf3a;
+  animation: spark-rise var(--d, 6s) steps(40, end) var(--delay, 0s) infinite;
+}
+@keyframes spark-rise {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: 1; }
+  50% { opacity: 0.5; }
+  60% { opacity: 1; }
+  100% { transform: translate(var(--drift, 20px), -105vh); opacity: 0; }
+}
+
+/* --- lost: dramatic */
+.ending.lost .ending-title {
+  color: #e8473c;
+  text-shadow: 0 5px 0 #2a0000, 0 9px 0 rgb(0 0 0 / 0.6), 0 0 34px rgb(255 0 0 / 0.55);
+}
+.ending.lost.play .ending-image {
+  animation: lost-reveal 4s ease-in both, ken-burns-lost 30s ease-in-out 4s infinite alternate forwards;
+}
+.ending.lost.play .ending-camera { animation: camera-shake 0.9s steps(12, end) 2.6s both; }
+.ending.lost .ending-shade { background: radial-gradient(ellipse at center, transparent 35%, rgb(90 0 0 / 0.75) 100%); opacity: 0; }
+.ending.lost.play .ending-shade { animation: ending-fade-in 3s ease-in 1s forwards, heartbeat 1.6s ease-in-out 4s infinite; }
+.ending.lost.play .ending-title { animation: lost-title 2.6s ease-out 1.4s both; }
+.ending.lost.play .ending-sub { animation: ending-fade 1.2s ease-out 3.4s forwards; }
+.ending.lost.play .ending-rounds { animation: ending-fade 1.2s ease-out 3.9s forwards; }
+.ending.lost.play .ending-close { animation-delay: 4.6s; }
+@keyframes lost-reveal {
+  0% { opacity: 0; transform: scale(1.12); filter: grayscale(1) brightness(0.15); }
+  50% { opacity: 1; }
+  100% { opacity: 1; transform: scale(1); filter: grayscale(0.25) brightness(0.85); }
+}
+@keyframes ken-burns-lost {
+  from { transform: scale(1); filter: grayscale(0.25) brightness(0.85); }
+  to { transform: scale(1.1); filter: grayscale(0.25) brightness(0.85); }
+}
+@keyframes camera-shake {
+  0%, 100% { transform: translate(0, 0); }
+  10% { transform: translate(-14px, 6px); }
+  20% { transform: translate(12px, -8px); }
+  30% { transform: translate(-10px, -4px); }
+  40% { transform: translate(9px, 7px); }
+  50% { transform: translate(-7px, 3px); }
+  60% { transform: translate(6px, -5px); }
+  70% { transform: translate(-4px, 4px); }
+  80% { transform: translate(3px, -2px); }
+  90% { transform: translate(-2px, 1px); }
+}
+@keyframes ending-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes heartbeat {
+  0%, 100% { opacity: 1; }
+  15% { opacity: 0.55; }
+  30% { opacity: 1; }
+  45% { opacity: 0.7; }
+}
+@keyframes lost-title {
+  from { opacity: 0; letter-spacing: 0.9em; filter: blur(10px); transform: translateY(-20px); }
+  to { opacity: 1; letter-spacing: 0.08em; filter: blur(0); transform: translateY(0); }
+}
+.ending-fx .ash {
+  position: absolute;
+  top: -12px;
+  width: var(--s, 4px);
+  height: var(--s, 4px);
+  background: rgb(190 180 175 / 0.7);
+  animation: ash-fall var(--d, 9s) linear var(--delay, 0s) infinite;
+}
+.ending-fx .ash.ember { background: #ff6a3d; box-shadow: 0 0 6px #ff3d1a; }
+@keyframes ash-fall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: 1; }
+  100% { transform: translate(var(--drift, -30px), 105vh); opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ending.play *, .ending.play .ending-close { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+  .ending-fx { display: none; }
+}
+
 /* Readable digits everywhere: badges, values, costs, damage, combat text */
 .badge, .num, .tt-num, .cost, .setting-val, .dmg-pop, .fx-text, #turn-info .round {
   font-family: var(--num-font);

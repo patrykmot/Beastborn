@@ -223,7 +223,12 @@ $(function () {
   // ------------------------------------------------------------------ music (looped tracks, HTML5 Audio)
   /** intro.m4a on the start screen, fight.m4a in a game; tracks fade into each other. */
   const Music = (() => {
-    const TRACKS = { intro: "/static/music/intro.m4a", fight: "/static/music/fight.m4a" };
+    const TRACKS = {
+      intro: "/static/music/intro.m4a",  // start screen
+      fight: "/static/music/fight.m4a",  // a game
+      won: "/static/music/wonGame.m4a",  // the human beat the bot
+      lost: "/static/music/lostGame.m4a",  // the bot won
+    };
     const FADE_MS = 700;
     const players = {};      // track name -> Audio, made when first needed
     const fades = new Map(); // Audio -> interval id
@@ -559,6 +564,7 @@ $(function () {
   }
 
   function showStart() {
+    hideEnding();
     stopWatching();
     state = null;
     hover = null;
@@ -585,6 +591,7 @@ $(function () {
       gameOverShown = state.game_id;
       showGameOver();
     }
+    if (state.players.some((p) => p.bot)) preloadEnding();
     if (state.watching) setTimeout(watchStep, WATCH_PAUSE_MS, generation);
   }
 
@@ -1156,8 +1163,60 @@ $(function () {
     await wait(900);  // time to read it before the next bot turn starts
   }
 
+  // ------------------------------------------------------------------ the end of a game against the bot
+  const ENDING_PICTURES = ["/static/img/win_game.jpg", "/static/img/lost_game.jpg"];
+  let endingPreloaded = false;
+  let endingShown = false;
+
+  /** The pictures are big: load them while the game is played, so the ending appears at once. */
+  function preloadEnding() {
+    if (endingPreloaded) return;
+    endingPreloaded = true;
+    ENDING_PICTURES.forEach((url) => { new Image().src = url; });
+  }
+
+  /** Full screen: win = epic (flash, zoom, golden rays and sparks), lost = dramatic (out of black, shake, ash). */
+  function showEnding(kind) {
+    const $ending = $("#ending");
+    $("#ending-title").text(T(`ui.end.${kind}_title`));
+    $("#ending-sub").text(T(`ui.end.${kind}_text`));
+    $("#ending-rounds").text(TN("ui.over.rounds", state.round));
+    const $fx = $ending.find(".ending-fx").empty();
+    const count = kind === "win" ? 46 : 60;
+    for (let i = 0; i < count; i++) {
+      const style = [
+        `left:${(Math.random() * 100).toFixed(1)}%`,
+        `--s:${2 + Math.round(Math.random() * (kind === "win" ? 6 : 4))}px`,
+        `--d:${(kind === "win" ? 4 : 7) + Math.random() * 6}s`,
+        `--delay:${(kind === "win" ? 1 : 2) + Math.random() * 6}s`,
+        `--drift:${Math.round((Math.random() - 0.5) * 120)}px`,
+      ].join(";");
+      const cls = kind === "win" ? "spark" : `ash${Math.random() < 0.25 ? " ember" : ""}`;
+      $fx.append(`<span class="${cls}" style="${style}"></span>`);
+    }
+    $ending.removeClass("d-none win lost play").addClass(kind);
+    void $ending[0].offsetWidth;  // start the animations from the beginning
+    $ending.addClass("play");
+    endingShown = true;
+    Music.play(kind === "win" ? "won" : "lost");
+    setTimeout(() => { if (endingShown) $("#btn-ending-close").trigger("focus"); }, kind === "win" ? 2800 : 4800);
+  }
+
+  function hideEnding() {
+    if (!endingShown) return;
+    endingShown = false;
+    $("#ending").addClass("d-none").removeClass("play win lost").find(".ending-fx").empty();
+  }
+
   function showGameOver() {
     const winner = state.winner;
+    const bot = state.players.find((p) => p.bot);
+    if (bot && winner !== null) {  // against the bot: the big ending instead of the small window
+      const kind = winner === bot.index ? "lost" : "win";
+      const gen = generation;
+      setTimeout(() => { if (gen === generation && state) showEnding(kind); }, 600);  // a look at the last move first
+      return;
+    }
     $("#winner-text").text(winner === null ? T("ui.over.draw") : T("ui.over.wins", { player: playerName(state.players[winner]) }));
     const $sprite = $("#winner-sprite").toggleClass("d-none", winner === null).removeClass("px-ready");
     if (winner !== null) {
@@ -1194,6 +1253,7 @@ $(function () {
   });
   $("#btn-new-game").on("click", () => { Sound.play("blip"); showStart(); });
   $("#btn-modal-new-game").on("click", () => { gameOverModal.hide(); showStart(); });
+  $("#btn-ending-close").on("click", () => { Sound.play("blip"); showStart(); });
   $("#btn-end-turn").on("click", () => sendIntent({ type: "end_turn" }));
   $("#btn-copy-link").on("click", () => {
     navigator.clipboard.writeText(location.href)
@@ -1210,6 +1270,10 @@ $(function () {
     .on("mouseleave", () => setHover(null));
 
   $(document).on("keydown", (e) => {
+    if (endingShown) {
+      if (e.key === "Escape") showStart();
+      return;
+    }
     if ($(e.target).is("input, select, textarea") || $(".modal.show").length) return;
     if (e.key === "m" || e.key === "M") { toggleAllSound(); return; }
     if (!state || state.watching) return;

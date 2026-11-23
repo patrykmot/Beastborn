@@ -156,6 +156,23 @@
 
 <div id="toasts" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
+<!-- The end of a game against the bot: full-screen picture, music, a Close button back to the start screen -->
+<div id="ending" class="ending d-none" role="dialog" aria-modal="true" aria-labelledby="ending-title">
+  <div class="ending-camera"><div class="ending-image"></div></div>
+  <div class="ending-rays" aria-hidden="true"></div>
+  <div class="ending-shade" aria-hidden="true"></div>
+  <div class="ending-fx" aria-hidden="true"></div>
+  <div class="ending-flash" aria-hidden="true"></div>
+  <div class="ending-text">
+    <h1 id="ending-title" class="ending-title"></h1>
+    <p id="ending-sub" class="ending-sub"></p>
+    <p id="ending-rounds" class="ending-rounds"></p>
+  </div>
+  <button id="btn-ending-close" class="btn btn-lg ending-close" type="button">
+    <i class="bi bi-x-lg"></i> <span data-i18n="ui.end.close">Close</span>
+  </button>
+</div>
+
 <div class="modal fade" id="game-over-modal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content text-center">

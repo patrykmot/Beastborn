@@ -48,5 +48,5 @@ numbers) in every language. Licence text: `vendor/pixelify-sans/OFL.txt`.
 
 ## Music (not covered by the GPL)
 
-`music/intro.m4a` and `music/fight.m4a`: made with [Suno](https://suno.com)
+`music/intro.m4a`, `music/fight.m4a`, `music/wonGame.m4a` and `music/lostGame.m4a`: made with [Suno](https://suno.com)
 ([intro](https://suno.com/song/fb10f16a-0556-42f9-891b-bd7f930c8daa?sh=eWH9OwrQMnj4DoGS), [fight](https://suno.com/song/16c670d4-c8c3-4f61-b53d-6cbd05519d0c?sh=SRSmE8KxfvxHQYEI)); used under Suno's terms of service.
