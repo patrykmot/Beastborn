@@ -760,7 +760,7 @@ $(function () {
     $("#turn-info").html(
       chipHtml(active.index, esc(playerName(active)), "active") +
       (unit ? ` <span class="ms-1">${esc(unitName(unit))}</span>` : "") +
-      ` <span class="ms-1 text-secondary px-font small">${esc(T("ui.turn.round", { round: state.round }))}</span>` +
+      ` <span class="ms-1 text-secondary small round">${esc(T("ui.turn.round", { round: state.round }))}</span>` +
       ` <span class="badge text-bg-dark border ms-1" title="${esc(T("ui.turn.score_title", { player: playerName(active) }))}">` +
       `<i class="bi bi-trophy-fill text-warning"></i> ${state.score}</span>` +
       watchBadge()

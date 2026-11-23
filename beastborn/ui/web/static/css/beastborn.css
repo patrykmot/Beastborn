@@ -41,6 +41,8 @@
 :root {
   --tile: 48px;
   --px-font: "Pixelify Sans", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  /* numbers and small labels: the pixel font's digits (8 / S / 5) are hard to read at small sizes */
+  --num-font: var(--bs-font-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif);
   --ink: #0d0f13;            /* pixel outlines */
   --active-unit: #ffe14d;
   --target: #ff4a3d;
@@ -87,7 +89,7 @@ body.on-start .navbar { background-color: rgb(28 31 38 / 0.9) !important; }
 }
 body.on-start footer { background: rgb(19 21 26 / 0.85); border-top-color: transparent !important; }
 .navbar { --bs-navbar-padding-y: 0.35rem; box-shadow: 0 2px 0 var(--ink); }
-.navbar-brand, h1, .h1, h2, .h2, h3, .h3, .btn, .badge, .card-header, .form-label, .px-font {
+.navbar-brand, h1, .h1, h2, .h2, h3, .h3, .btn, .card-header, .form-label, .px-font {
   font-family: var(--px-font);
   letter-spacing: 0.02em;
 }
@@ -217,7 +219,7 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
   position: absolute;
   right: 2px;
   bottom: 0;
-  font: 700 calc(var(--tile) * 0.2) / 1 var(--px-font);
+  font: 700 calc(var(--tile) * 0.22) / 1 var(--num-font);
   color: #fff;
   text-shadow: 1px 0 var(--ink), -1px 0 var(--ink), 0 1px var(--ink), 0 -1px var(--ink);
   z-index: 3;
@@ -398,7 +400,7 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
   padding: 1px 5px;
   background: var(--target);
   color: #fff;
-  font: 700 12px / 1.2 var(--px-font);
+  font: 700 12px / 1.2 var(--num-font);
   white-space: nowrap;
   box-shadow: 0 0 0 2px var(--ink);
   pointer-events: none;
@@ -419,9 +421,9 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
   line-height: 1.35;
   pointer-events: none;
 }
-#tooltip .tt-head { font: 700 0.7rem / 1.3 var(--px-font); color: var(--bs-secondary-color); text-transform: uppercase; }
+#tooltip .tt-head { font: 700 0.72rem / 1.3 var(--num-font); color: var(--bs-secondary-color); text-transform: uppercase; }
 #tooltip .tt-title { font-weight: 700; }
-#tooltip .tt-num { font-family: var(--px-font); font-weight: 700; }
+#tooltip .tt-num { font-weight: 700; }
 #tooltip .tt-en { color: var(--en); }
 #tooltip .tt-hit { color: #ff7a6e; }
 #tooltip .tt-formula { color: var(--bs-secondary-color); font-size: 0.75rem; }
@@ -455,7 +457,7 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 .unit-card .stat-bar { height: 8px; border-radius: 0; box-shadow: 0 0 0 1px var(--ink); }
 .unit-card .stat-bar .progress-bar { border-radius: 0; }
 .unit-card .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px 12px; }
-.unit-card .num { font-family: var(--px-font); }
+.unit-card .num { font-weight: 700; }
 
 /* Fixed height (worst-case content) so a new active unit never shifts the panel; the log takes the rest. */
 #active-info { height: 14rem; overflow-y: auto; }
@@ -479,7 +481,7 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 .setting-row { display: grid; grid-template-columns: 6.5rem 1fr 2rem; align-items: center; gap: 8px; padding: 4px 0; }
 .setting-row .form-check-label { white-space: nowrap; }
 .setting-row .form-check-input { border-radius: 1px; border-width: 2px; }
-.setting-val { font: 700 0.75rem / 1 var(--px-font); text-align: right; }
+.setting-val { font: 700 0.78rem / 1 var(--num-font); text-align: right; }
 .settings-menu .form-range::-webkit-slider-thumb { border-radius: 0; box-shadow: 0 0 0 2px var(--ink); }
 .settings-menu .form-range::-moz-range-thumb { border-radius: 0; box-shadow: 0 0 0 2px var(--ink); }
 .settings-menu .form-range::-webkit-slider-runnable-track { border-radius: 0; }
@@ -497,7 +499,7 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 
 /* World-space combat text: -4 HP, -2 Venom, -6 EN */
 .fx-text {
-  font: 700 15px / 1 var(--px-font);
+  font: 800 15px / 1 var(--num-font);
   white-space: nowrap;
   color: #fff;
   text-shadow: 2px 0 var(--ink), -2px 0 var(--ink), 0 2px var(--ink), 0 -2px var(--ink), 2px 2px var(--ink);
@@ -547,3 +549,10 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 
 .card-header .text-normal { font-family: var(--bs-body-font-family); text-transform: none; letter-spacing: 0; }
 .sprite.face-left { transform: scaleX(-1); }
+
+/* Readable digits everywhere: badges, values, costs, damage, combat text */
+.badge, .num, .tt-num, .cost, .setting-val, .dmg-pop, .fx-text, #turn-info .round {
+  font-family: var(--num-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
