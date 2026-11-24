@@ -8,6 +8,19 @@ Run from the project root::
     python tools/train_ai_bot.py --games 200 --load beastborn/data/ai_bot.safetensors --seed 201
     python tools/train_ai_bot.py --games 100 --epochs 20 --opponent-weights beastborn/data/ai_bot.opponent.safetensors
     python tools/train_ai_bot.py --games 100 --challenger ""   # only the opponent, no TRAINING_CHALLENGER
+    python tools/train_ai_bot.py --adventure --games 100 --epochs 50   # the adventure bot, on the maps of maps.json
+
+Two kinds of bot are trained the same way; only the maps and the weights differ:
+
+- classic (default): random maps, game i of an epoch on the map of seed i; weights AI_WEIGHTS_FILE
+  (``ai_bot.safetensors``, opponent ``ai_bot.opponent.safetensors``);
+- adventure (``--adventure``): the hand-made maps of ``--maps`` (default ``beastborn/data/maps.json``), each game on
+  one of them rolled at random (repeatable for ``--seed``); weights AI_ADVENTURE_WEIGHTS_FILE
+  (``ai_bot.adventure.safetensors``, opponent ``ai_bot.adventure.opponent.safetensors``).
+
+Both write the same ``train_ai_bot.log`` / ``.csv`` / ``.bgn``, so ``tools/train_monitor.py`` follows either one
+(it finds the weights being trained in the log). So do not run both at once: the second run would empty the log and
+the games of the first. Each run is its own run in the csv; its log says which maps it plays (``Maps: ...``).
 
 Training runs in ``--epochs`` rounds (default 10) of ``--games`` games each, so ``--games 100 --epochs 20`` plays
 2000 games. After every epoch the learner's weights are written to the opponent's file (``--opponent-weights``,
@@ -89,7 +102,7 @@ from beastborn.control import (  # noqa: E402
 )
 from beastborn.control import ai_find_action_strategy as ai  # noqa: E402
 from beastborn.control.ai_find_action_strategy import Ranked, score_difference, scale_score_for_ai  # noqa: E402
-from beastborn.game import GameRecorder, Phase, new_game  # noqa: E402
+from beastborn.game import GameMap, GameRecorder, Phase, load_maps, map_game, new_game  # noqa: E402
 from beastborn.game.bgn import append_bgn  # noqa: E402
 from beastborn.game.commands import Command  # noqa: E402
 from beastborn.game.state_machine import GameStateMachine  # noqa: E402
@@ -154,7 +167,7 @@ def train(
     log_file: Path | None = Path("train_ai_bot.log"), epochs: int = DEFAULT_EPOCHS,
     csv_file: Path | None = None, bgn_file: Path | None = None, temperature_min: float = C.AI_TEMPERATURE_MIN,
     temperature_max: float = C.AI_TEMPERATURE_MAX, total_games_number: int | None = None,
-    challenger_weights: Path | None = C.AI_TRAINING_CHALLENGER,
+    challenger_weights: Path | None = C.AI_TRAINING_CHALLENGER, maps: list[GameMap] | None = None,
 ) -> Summary:
     """Play ``epochs`` x ``games`` training games and save the learner's weights to ``out``. Ctrl+C saves and stops.
 
@@ -168,9 +181,13 @@ def train(
     ``csv_file``: one row of epoch statistics is appended there after every epoch (None = no file).
     ``bgn_file``: emptied now, then every game is appended to it in BGN when it ends (None = no file).
     ``log_file`` is overwritten now, and the benchmark games next to ``csv_file`` (if there are any) are emptied.
+    ``maps``: hand-made maps (the adventure bot): every game is played on one of them, rolled at random (repeatable
+    for ``seed``). None = random maps, as always: game i of every epoch on the map of seed i.
     """
     if epochs < 1:
         raise ValueError("epochs must be at least 1")
+    if maps is not None and not maps:
+        raise ValueError("maps: at least one map (None = random maps)")
     if total_games_number is None:
         total_games_number = games * C.AI_TEMPERATURE_CYCLE_EPOCHS  # one cycle = AI_TEMPERATURE_CYCLE_EPOCHS epochs
     opponent_file: Path = (Path(opponent_weights) if opponent_weights is not None
@@ -178,6 +195,7 @@ def train(
     handler: logging.Handler | None = _log_to_file(log_file)
     try:
         rng = random.Random(seed)
+        map_rng: Random | None = random.Random(seed) if maps else None  # its own: the rest plays as without maps
         learner = AIFindActionStrategy(AIMode.LEARNING, weights=load, seed=seed,
                                        base=RandomAllFindActionStrategy(random.Random(rng.random())))
         frozen: AIFindActionStrategy = getOpponent(None, load, opponent_weights, rng, seed)
@@ -193,6 +211,8 @@ def train(
                  challenger.weights if challenger is not None else "none (every game vs the opponent)")
         log.info(f"Training from = {train_from}")
         log.info("Learner weights: %s; device: %s", load or "new network", Device.DEFAULT)
+        log.info("Maps: %s", f"{len(maps)} hand-made, rolled every game: {', '.join(m.key for m in maps)}"
+                 if maps else "random (game i of an epoch: seed i)")
         if bgn_file is not None:
             bgn_file = _new_bgn_file(Path(bgn_file))
         if csv_file is not None:  # the last run's benchmark games (tools/train_monitor.py)
@@ -212,11 +232,13 @@ def train(
                     # with a challenger: opponent, challenger, opponent... and the seat changes every two games
                     vs_challenger: bool = challenger is not None and summary.games % 2 == 1
                     seat: int = (summary.games // (2 if challenger is not None else 1)) % 2
+                    game_map: GameMap | None = map_rng.choice(maps) if map_rng is not None and maps else None
                     played.append(_play(epoch, epochs, index, games, index, learner,
                                         challenger if vs_challenger else frozen, rng, max_turns,
                                         max_epoch_t,
                                         summary, epsilon, train=not warming, bgn_file=bgn_file, seat=seat,
-                                        opponent_name=CHALLENGER_NAME if vs_challenger else OPPONENT_NAME))
+                                        opponent_name=CHALLENGER_NAME if vs_challenger else OPPONENT_NAME,
+                                        game_map=game_map))
                     if warming and len(learner.memory) >= train_from:
                         log.info("Warm-up done: %d transitions in memory, training starts", len(learner.memory))
                     summary.next_seed = seed + summary.games
@@ -258,17 +280,20 @@ def getOpponent(frozen: AIFindActionStrategy | None, load: Path | None, opponent
 def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learner: AIFindActionStrategy,
           opponent_strategy: AIFindActionStrategy, rng: random.Random, max_turns: int, max_epoch_t: float,
           summary: Summary,  epsilon: float, train: bool = True, bgn_file: Path | None = None, seat: int = 0,
-          opponent_name: str = OPPONENT_NAME) -> GameResult:
+          opponent_name: str = OPPONENT_NAME, game_map: GameMap | None = None) -> GameResult:
     """Game ``index`` of epoch ``epoch`` (both from 0); the learner remembers its transitions and trains after it.
 
     ``seat``: the learner's player (0 = P1). ``opponent_strategy`` plays the other one, named ``opponent_name``
     (the opponent or the challenger).
     ``bgn_file``: the game is appended to it in BGN when it ends.
+    ``game_map``: a hand-made map to play on (None = the random map of ``game_seed``).
     Top-K temperature of each unit turn (both sides): from ``max_epoch_t`` down to 0 over ``max_turns`` unit turns.
     """
     started: float = time.perf_counter()
     names: list[str] = [LEARNER_NAME, opponent_name] if seat == 0 else [opponent_name, LEARNER_NAME]
-    gsm: GameStateMachine = new_game(seed=game_seed, player_names=names)
+    gsm: GameStateMachine = (map_game(game_map, player_names=names) if game_map is not None
+                             else new_game(seed=game_seed, player_names=names))
+    where: str = f"map {game_map.key}" if game_map is not None else f"seed {game_seed}"
     recorder: GameRecorder | None = GameRecorder(gsm) if bgn_file is not None else None
     pending: Ranked | None = None  # the learner's last afterstate
     losses: list[float] = []
@@ -332,9 +357,9 @@ def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learn
     summary.results.append(result)
 
     mean_loss: str = f"{np.mean(losses):.4f}" if losses else "-"
-    log.info("epoch %d/%d game %d/%d seed %d as P%d vs %s: %s after %d unit turns, score %+d, score for net %+.2f, "
+    log.info("epoch %d/%d game %d/%d %s as P%d vs %s: %s after %d unit turns, score %+d, score for net %+.2f, "
              "loss %s (%d steps), memory %d, max temperature %.3f, training = "+ str(train)+", %.1f s",
-             epoch + 1, epochs, index + 1, games, game_seed, seat + 1, opponent_name, result, turns, final,
+             epoch + 1, epochs, index + 1, games, where, seat + 1, opponent_name, result, turns, final,
              score_for_network, mean_loss, len(losses), len(learner.memory), max_epoch_t,
              time.perf_counter() - started)
     return GameResult(result, turns, final, float(np.mean(losses)) if losses else None, opponent_name)
@@ -493,6 +518,10 @@ def _log_to_file(log_file: Path | None) -> logging.Handler | None:
 def main(argv: list[str] | None = None) -> None:
     # no abbreviations: an old "--opponent ai" must not be taken for "--opponent-weights ai"
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], allow_abbrev=False)
+    parser.add_argument("--adventure", action="store_true",
+                        help="train the adventure bot: only on the hand-made maps of --maps, its own weights")
+    parser.add_argument("--maps", type=Path, default=C.DEFAULT_MAPS_FILE,
+                        help="the hand-made maps of --adventure (default beastborn/data/maps.json)")
     parser.add_argument("--games", type=int, default=100, help="games per epoch")
     parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS,
                         help="rounds of --games games; the opponent gets the learner's weights after each one")
@@ -501,7 +530,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--challenger", default=str(C.AI_TRAINING_CHALLENGER or ""),  # None in constant.py: none
                         help='weights of the TRAINING_CHALLENGER, the fixed AI of every second game ("" = none)')
     parser.add_argument("--load", type=Path, help="weights to continue from (default: a new network)")
-    parser.add_argument("--out", type=Path, default=C.AI_WEIGHTS_FILE, help="where the weights are saved")
+    parser.add_argument("--out", type=Path,
+                        help="where the weights are saved (default AI_WEIGHTS_FILE, --adventure: AI_ADVENTURE_WEIGHTS_FILE)")
     parser.add_argument("--seed", type=int, default=1, help="seed of the first game (game i uses seed + i)")
     parser.add_argument("--save-every", type=int, default=10, help="save the weights every N games")
     parser.add_argument("--max-turns", type=int, default=300, help="unit turns before a game is stopped")
@@ -512,10 +542,15 @@ def main(argv: list[str] | None = None) -> None:
                         help='every game in BGN, emptied at the start, for tools/train_monitor.py ("" = none)')
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format=C.LOG_FORMAT)
-    train(args.games, args.opponent_weights, args.load, args.out, args.seed, args.save_every,
-          args.max_turns, args.log, epochs=args.epochs, csv_file=Path(args.csv) if args.csv else None,
-          bgn_file=Path(args.bgn) if args.bgn else None,
-          challenger_weights=Path(args.challenger) if args.challenger else None)
+    try:
+        maps: list[GameMap] | None = load_maps(args.maps) if args.adventure else None
+    except ValueError as error:  # MapError: say what is wrong with the file, no traceback
+        parser.error(str(error))
+    train(args.games, args.opponent_weights, args.load,
+          args.out or (C.AI_ADVENTURE_WEIGHTS_FILE if args.adventure else C.AI_WEIGHTS_FILE), args.seed,
+          args.save_every, args.max_turns, args.log, epochs=args.epochs,
+          csv_file=Path(args.csv) if args.csv else None, bgn_file=Path(args.bgn) if args.bgn else None,
+          challenger_weights=Path(args.challenger) if args.challenger else None, maps=maps)
 
 
 if __name__ == "__main__":

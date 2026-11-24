@@ -13,7 +13,7 @@ Code: `beastborn/game/bgn.py` (format), `beastborn/game/recorder.py` (recording)
 | # | Field | Example | Meaning |
 |---|---|---|---|
 | 1 | game id | `1793637382469` | milliseconds since the Unix epoch when the game was created |
-| 2 | seed | `42` | `new_game(seed=...)`: the map and armies |
+| 2 | seed or map | `42`, `map:great_mire` | `new_game(seed=...)`: the random map and armies; or `map:` + the key of a hand-made map of `beastborn/data/maps.json` (`map_game`) |
 | 3 | board | `10x10` | width `x` height: always `10x10` (`MAP_SIZE`) |
 | 4 | players | `2` | number of players: always `2` (`NUM_PLAYERS`) |
 | 5 | names | `Learner\|Opponent` | player names in seat order, `\|` between them; `%`, `[`, `]`, `\|` and line breaks are written `%25`, `%5B`, `%5D`, `%7C`, `%0A`, `%0D` |
@@ -21,7 +21,8 @@ Code: `beastborn/game/bgn.py` (format), `beastborn/game/recorder.py` (recording)
 
 A `.bgn` file is UTF-8 with any number of games, one per line (empty lines are skipped).
 The seed is all `new_game` needs, so a record replays only with the same `units.json` and `constant.py` it was
-played with. Fields 3 and 4 never change but stay in the line, so older files still read; a line with another board
+played with; a hand-made map is built again from `maps.json`, so its record replays only while that map stays as it
+was. Fields 3 and 4 never change but stay in the line, so older files still read; a line with another board
 size or number of players raises `BgnError`. A record that no longer fits the game raises `BgnError` when replayed.
 
 ## Tiles
@@ -67,5 +68,6 @@ while ui.tick():                        # one entry per tick, with log lines and
     pass
 ```
 
-`tools/train_ai_bot.py` writes every training game to `train_ai_bot.bgn` (`--bgn`), and the Games tab of
-`tools/train_monitor.py` replays them.
+`tools/train_ai_bot.py` writes every training game to `train_ai_bot.bgn` (`--bgn`; with `--adventure`
+games on the hand-made maps, `[map:<key>]`), and the Games tab of `tools/train_monitor.py` replays
+them.

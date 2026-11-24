@@ -21,8 +21,8 @@ Thin lines are the epoch values, thick ones the moving average over the "Average
 to read the values of one epoch.
 
 Benchmark: every BENCHMARK_EVERY_EPOCHS epochs of the newest run (epoch 10, 20, ...) the monitor copies the weights
-file (AI_WEIGHTS_FILE, the trainer's default ``--out``) and plays the benchmark of ``tools/eval_ai_bot.py`` with it in a
-separate process (lower priority, one at a time; the BENCHMARK_* settings of ``beastborn/constant.py``, against the
+file (the one the run trains: its ``--out`` from the log, see ``training_weights``; AI_WEIGHTS_FILE by default) and
+plays the benchmark of ``tools/eval_ai_bot.py`` with it in a separate process (lower priority, one at a time; the BENCHMARK_* settings of ``beastborn/constant.py``, against the
 AI in TRAIN_MONITOR_BENCHMARK_AI, whose name the Benchmarks panel shows). Its results
 are the "Benchmark" chart (like "Results per epoch", against an opponent that does not change, so it shows real
 progress) and the list next to it; "Benchmark now" plays one for the newest run's last epoch at once. Only epochs
@@ -479,6 +479,7 @@ class Benchmark:
         self.games_path: Path = stats.with_name(base + ".bgn")
         self.log_path: Path = stats.with_name(base + ".log")
         self.out_path: Path = stats.with_name(base + ".out")
+        self.stats: Path = stats
         self.source: Source = Source(self.csv_path, BENCHMARK_NUMBERS)
         self.source.poll()
         self.queue: list[BenchmarkJob] = []
@@ -514,10 +515,11 @@ class Benchmark:
         if self.has(run, epoch):
             return
         weights: Path = self.folder / f"{self.base}.e{epoch}.safetensors"
+        trained: Path = training_weights(self.stats)  # the classic or the adventure bot: the run's --out, from its log
         try:
-            shutil.copyfile(C.AI_WEIGHTS_FILE, weights)
+            shutil.copyfile(trained, weights)
         except OSError as error:
-            self.error = f"epoch {epoch}: could not copy {C.AI_WEIGHTS_FILE.name}: {error}"
+            self.error = f"epoch {epoch}: could not copy {trained.name}: {error}"
             return
         self.queue.append(BenchmarkJob(run, epoch, weights))
         self._start_next()
@@ -849,7 +851,7 @@ class GamesTab(tk.Frame):
         self.epoch_box.bind("<<ComboboxSelected>>", lambda _e: self.pick_epoch())
         self.shown_label = tk.Label(filters, text="", bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w")
         self.shown_label.pack(side="left", fill="x", expand=True)
-        columns = (("number", "#", 44), ("epoch", "Epoch", 50), ("created", "Created", 112), ("seed", "Seed", 60),
+        columns = (("number", "#", 44), ("epoch", "Epoch", 50), ("created", "Created", 112), ("seed", "Seed / map", 60),
                    ("players", "Players", 150), ("commands", "Steps", 50))
         self.tree = ttk.Treeview(listing, columns=[c[0] for c in columns], show="headings", selectmode="browse")
         for name, title, width in columns:
@@ -998,7 +1000,7 @@ class GamesTab(tk.Frame):
             record = records[index]
             created = datetime.fromtimestamp(record.game_id / 1000).strftime("%m-%d %H:%M:%S")
             self.tree.insert("", 0, iid=str(index), values=(
-                index + 1, "" if epoch is None else epoch, created, record.seed, " vs ".join(record.player_names),
+                index + 1, "" if epoch is None else epoch, created, record.map_text, " vs ".join(record.player_names),
                 len(record.entries)))
         self._listed = len(records)
         if self.replay is not None and not self.tree.selection():  # the game being watched stays selected

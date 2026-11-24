@@ -68,7 +68,8 @@ def map_game(
     players: list[Player] = make_players(player_names)  # validates the names first
     armies: list[list[UnitStats]] = [make_army(roster) for _ in players]
     units: dict[int, UnitState] = place_armies(game_map.board, list(game_map.starts), armies, engine)
-    state: GameState = GameState(board=game_map.board, players=players, units=units, map_name=game_map.name)
+    state: GameState = GameState(board=game_map.board, players=players, units=units, map_name=game_map.name,
+                                  map_key=game_map.key)
     return _create_machine(state, engine, start, listeners)
 
 

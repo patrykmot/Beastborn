@@ -54,7 +54,14 @@ Train it by playing games; progress and results go to the console and `train_ai_
 ```bash
 python tools/train_ai_bot.py --games 200 --seed 1                                     # a new network
 python tools/train_ai_bot.py --games 200 --load beastborn/data/ai_bot.safetensors --seed 201
+python tools/train_ai_bot.py --adventure --games 100 --seed 1                         # the adventure bot
 ```
+
+`--adventure` trains a second, separate bot only on the hand-made maps of `beastborn/data/maps.json` (`--maps FILE`
+for another file): every game is played on one of them, rolled at random. It has its own weights,
+`beastborn/data/ai_bot.adventure.safetensors` (opponent `ai_bot.adventure.opponent.safetensors`), so it never
+overwrites the classic bot, but it writes the same `train_ai_bot.log` / `.csv` / `.bgn`, so `tools/train_monitor.py`
+follows it as it is (do not train both at once). The IntelliJ run configuration "train_ai_bot ADVENTURE" starts it.
 
 The weights are saved to `beastborn/data/ai_bot.safetensors` every 10 games, at the end and on Ctrl+C; the last log
 line tells you how to continue (`--load ... --seed ...`). Every game is recorded in `train_ai_bot.bgn`

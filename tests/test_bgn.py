@@ -425,3 +425,32 @@ def test_monitor_games_tab(tmp_path):
         assert len(games.tree.get_children()) == 2
     finally:
         app.destroy()
+
+
+# ---------------------------------------------------------------- games on hand-made maps (maps.json)
+def test_a_game_on_a_hand_made_map_is_recorded_with_its_key_and_replays():
+    from beastborn.game import load_maps, map_game
+
+    game_map = load_maps()[2]
+    gsm = map_game(game_map, player_names=["Learner", "Opponent"])
+    recorder = GameRecorder(gsm, game_id=1_700_000_000_000)
+    play_random_game(gsm, 7)
+    record = recorder.record()
+    assert record.seed is None and record.map_key == game_map.key
+    line = record.to_line()
+    assert line.startswith(f"[1700000000000][map:{game_map.key}][10x10][2][Learner|Opponent][")
+    again = GameRecord.from_line(line)
+    assert again == record and again.map_text == f"map:{game_map.key}"
+    assert same_game(replay(again).view(), gsm.view())
+
+
+def test_a_record_has_a_seed_or_a_map_key():
+    with pytest.raises(BgnError):
+        GameRecord(1, None, ("a", "b"))
+    with pytest.raises(BgnError):
+        GameRecord(1, 3, ("a", "b"), map_key="great_mire")
+    with pytest.raises(BgnError, match="Not a BGN game"):
+        GameRecord.from_line("[1][map:Bad Key][10x10][2][a|b][]")
+    with pytest.raises(BgnError, match="is not in maps.json"):
+        GameRecord(1, None, ("a", "b"), map_key="atlantis").new_game()
+    assert GameRecord(1, 3, ("a", "b")).map_text == "3"

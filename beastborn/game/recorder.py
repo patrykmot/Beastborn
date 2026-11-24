@@ -16,7 +16,8 @@ from beastborn.game.view import GameView
 
 
 class GameRecorder(GameListener):
-    """Records a game made by ``new_game``: ``GameRecorder(gsm)`` right after ``new_game``, ``record()`` at any time.
+    """Records a game made by ``new_game`` or ``map_game``: ``GameRecorder(gsm)`` right after it, ``record()`` at any
+    time.
 
     It listens to the GSM and follows its command log through every ``submit`` and ``rollback``, so what a bot or
     strategy tries and undoes during its search is never recorded. Per command it keeps only the command, its events
@@ -27,8 +28,8 @@ class GameRecorder(GameListener):
         """``game_id``: default the current time in milliseconds since the Unix epoch."""
         if gsm.phase is Phase.SETUP or gsm.command_log:
             raise ValueError("Attach a GameRecorder to a started game before its first command")
-        if gsm.view().seed is None:
-            raise ValueError("Only a game made by new_game (it has a seed) can be recorded")
+        if gsm.view().seed is None and gsm.view().map_key is None:
+            raise ValueError("Only a game made by new_game (it has a seed) or map_game (a map key) can be recorded")
         self.gsm: GameStateMachine = gsm
         self.game_id: int = time.time_ns() // 1_000_000 if game_id is None else game_id
         # one per command of gsm.command_log: (the command, its events, the active unit's tile before it)
@@ -49,10 +50,10 @@ class GameRecorder(GameListener):
         if [command for command, _events, _origin in self._played] != self.gsm.command_log:
             raise RuntimeError("The recorder missed commands of its game")
         view: GameView = self.gsm.view()
-        assert view.seed is not None, "checked in __init__"
         return GameRecord(
             game_id=self.game_id,
-            seed=view.seed,
+            seed=view.seed if view.map_key is None else None,
+            map_key=view.map_key,
             player_names=tuple(player.name for player in view.players),
             entries=tuple(BgnEntry.from_command(command, origin, events) for command, events, origin in self._played),
         )

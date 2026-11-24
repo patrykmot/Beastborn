@@ -109,7 +109,7 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
   strategies submit and roll back while they search, so a listener always sees the same command log as the GSM.
   `unit_position(unit_id)` is a cheap query for listeners.
 - Recorded games (`bgn.py`, `recorder.py`, format in [bgn.md](bgn.md)): `GameRecorder(gsm)` follows a game made by
-  `new_game` from its first command and `record()` returns a `GameRecord` (seed, player names, one
+  `new_game` or `map_game` from its first command and `record()` returns a `GameRecord` (seed or map key, player names, one
   `BgnEntry` per logged command). `GameRecord.to_line()` / `from_line()`, `read_bgn`, `write_bgn`, `append_bgn` read
   and write `.bgn` files; `replay(record)` plays a record to its end in a new GSM (`record.new_game()`).
 - Map generation (`map_generator.py`) is the only random part. It uses `random.Random(seed)`.
@@ -241,7 +241,9 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
       network). `AIMode.LEARNING` also keeps a replay memory (`remember(state, reward, next_state, done)`) and trains
       (`train_step()`: target = reward + `AI_GAMMA` * net(next afterstate), MSE, Adam); `save(path)` writes the weights.
     - Training: `tools/train_ai_bot.py` (self-play against a random or a frozen AI opponent, logs to the console and a
-      file, continue with `--load`). A WORKING strategy can go to worker processes (they load the weights again).
+      file, continue with `--load`). `--adventure` trains a separate bot (`AI_ADVENTURE_WEIGHTS_FILE`) the same way,
+      but every game on a hand-made map of maps.json rolled at random; it writes the same log / csv / bgn files, so
+      `tools/train_monitor.py` follows it (its benchmark copies the weights named in the run's log). A WORKING strategy can go to worker processes (they load the weights again).
 - After each of its turns the bot says something (`last_message`): `BotVoice` (`bot_voice.py`) picks a line by
   `Mood` (`START` = its first turn, `ATTACK`, `DEFENSE` = moved or waited) from the labels `bot.<mood>.<n>` in
   `beastborn/data/labels_<language>.json`, never the same line twice in a row. `last_message` is the label key;

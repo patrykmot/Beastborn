@@ -39,6 +39,7 @@ class GameState:
     units: dict[int, UnitState]
     seed: int | None = None
     map_name: str | None = None  # label key of a hand-made map's name (maps.json); None = random or custom map
+    map_key: str | None = None  # that map's key in maps.json (BGN records it in place of the seed)
     phase: Phase = Phase.SETUP
     active_player: int = 0  # owner of the active unit
     active_unit: int | None = None  # the unit whose turn it is (the Game State Machine picks it)

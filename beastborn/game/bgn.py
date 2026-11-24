@@ -7,14 +7,16 @@
 Fields, each in brackets:
 
 1. game id: milliseconds since the Unix epoch when the game was created,
-2. map seed (``new_game(seed=...)``),
+2. map seed (``new_game(seed=...)``), or ``map:`` and the key of a hand-made map of maps.json (``map_game``), e.g.
+   ``[map:great_mire]``,
 3. board size, width ``x`` height: always ``MAP_SIZE x MAP_SIZE`` (``10x10``),
 4. number of players: always ``NUM_PLAYERS`` (``2``),
 5. player names, ``|`` between them (``%``, ``[``, ``]``, ``|`` and line breaks are written as ``%25``, ``%5B``...),
 6. game data.
 
 A ``.bgn`` file (UTF-8) holds any number of games, one per line. The seed is all ``new_game`` needs to build the same
-map and armies again (with the same units.json and constant.py). Fields 3 and 4 are kept so that the format stays
+map and armies again (with the same units.json and constant.py); a hand-made map is built again from maps.json, so a
+record replays only while that map stays as it was. Fields 3 and 4 are kept so that the format stays
 the same; a line with another board size or number of players is rejected (``BgnError``).
 
 Tiles are written as in chess: column letter + row number, ``a1`` = ``Position(0, 0)`` (top-left), x -> ``a..p``,
@@ -48,7 +50,8 @@ from beastborn.game import events as ev
 from beastborn.game.commands import (
     AttackCommand, Command, CommandResult, CommandType, EndTurnCommand, MoveCommand, WrapperCommand,
 )
-from beastborn.game.setup import new_game
+from beastborn.game.maps import GameMap, find_map, load_maps
+from beastborn.game.setup import map_game, new_game
 from beastborn.game.state import Phase
 from beastborn.game.state_machine import GameStateMachine
 from beastborn.game.view import GameView, UnitView
@@ -58,9 +61,10 @@ END_TURN: str = "-"
 ATTACK: str = "x"
 NAME_SEPARATOR: str = "|"
 ENTRY_SEPARATOR: str = " "
+MAP_PREFIX: str = "map:"  # field 2 of a game on a hand-made map: "map:<key>" in place of the seed
 
 _TILE = re.compile(r"([a-p])([1-9][0-9]*)")
-_LINE = re.compile(r"\[(-?\d+)\]\[(-?\d+)\]\[(\d+)x(\d+)\]\[(\d+)\]\[([^\[\]]*)\]\[([^\[\]]*)\]")
+_LINE = re.compile(rf"\[(-?\d+)\]\[(-?\d+|{MAP_PREFIX}{C.MAP_KEY_PATTERN})\]\[(\d+)x(\d+)\]\[(\d+)\]\[([^\[\]]*)\]\[([^\[\]]*)\]")
 _ESCAPED: tuple[str, ...] = ("%", "[", "]", NAME_SEPARATOR, "\n", "\r")  # "%" first: it starts every escape
 _ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
 
@@ -202,33 +206,48 @@ class BgnEntry:
 # ---------------------------------------------------------------------- games
 @dataclass(frozen=True)
 class GameRecord:
-    """One game in BGN: what ``new_game`` needs to build it, and its command log as entries."""
+    """One game in BGN: what ``new_game`` (``seed``) or ``map_game`` (``map_key``) needs to build it, and its command
+    log as entries. Exactly one of ``seed`` and ``map_key`` is set."""
 
     game_id: int  # milliseconds since the Unix epoch when the game was created
-    seed: int
+    seed: int | None  # random map; None = a hand-made map (map_key)
     player_names: tuple[str, ...]  # one per player, in seat order
     entries: tuple[BgnEntry, ...] = ()
+    map_key: str | None = None  # key of a hand-made map in maps.json
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "player_names", tuple(self.player_names))
         object.__setattr__(self, "entries", tuple(self.entries))
         if len(self.player_names) != C.NUM_PLAYERS:
             raise BgnError(f"A game has {C.NUM_PLAYERS} players, got {len(self.player_names)} names")
+        if (self.seed is None) == (self.map_key is None):
+            raise BgnError("A game has a seed (random map) or a map key (hand-made map), exactly one of them")
 
-    def new_game(self, engine: CalculationEngine | None = None) -> GameStateMachine:
+    @property
+    def map_text(self) -> str:
+        """Field 2: the seed, or ``map:<key>``."""
+        return str(self.seed) if self.map_key is None else f"{MAP_PREFIX}{self.map_key}"
+
+    def new_game(self, engine: CalculationEngine | None = None, maps_file: Path = C.DEFAULT_MAPS_FILE
+                 ) -> GameStateMachine:
         """The game as it started: same map, armies and player names, no command played yet."""
-        return new_game(self.seed, engine=engine, player_names=self.player_names)
+        if self.map_key is None:
+            return new_game(self.seed, engine=engine, player_names=self.player_names)
+        game_map: GameMap | None = find_map(load_maps(maps_file), self.map_key)
+        if game_map is None:
+            raise BgnError(f"Map '{self.map_key}' is not in {Path(maps_file).name}")
+        return map_game(game_map, engine=engine, player_names=self.player_names)
 
     def to_line(self) -> str:
         names: str = NAME_SEPARATOR.join(_escape(name) for name in self.player_names)
         data: str = ENTRY_SEPARATOR.join(str(entry) for entry in self.entries)
-        return f"[{self.game_id}][{self.seed}][{C.MAP_SIZE}x{C.MAP_SIZE}][{C.NUM_PLAYERS}][{names}][{data}]"
+        return f"[{self.game_id}][{self.map_text}][{C.MAP_SIZE}x{C.MAP_SIZE}][{C.NUM_PLAYERS}][{names}][{data}]"
 
     @classmethod
     def from_line(cls, line: str) -> GameRecord:
         match: re.Match[str] | None = _LINE.fullmatch(line.strip())
         if match is None:
-            raise BgnError("Not a BGN game: expected [id][seed][WxH][players][names][data]")
+            raise BgnError("Not a BGN game: expected [id][seed or map:key][WxH][players][names][data]")
         game_id, seed, width, height, players, names, data = match.groups()
         if (int(width), int(height)) != (C.MAP_SIZE, C.MAP_SIZE):
             raise BgnError(f"Board {width}x{height}: every game is played on {C.MAP_SIZE}x{C.MAP_SIZE}")
@@ -238,6 +257,8 @@ class GameRecord:
         if len(player_names) != int(players):
             raise BgnError(f"{players} players but {len(player_names)} names")
         entries: tuple[BgnEntry, ...] = tuple(BgnEntry.parse(text) for text in data.split())
+        if seed.startswith(MAP_PREFIX):
+            return cls(int(game_id), None, player_names, entries, map_key=seed[len(MAP_PREFIX):])
         return cls(int(game_id), int(seed), player_names, entries)
 
 

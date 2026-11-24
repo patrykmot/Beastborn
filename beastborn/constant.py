@@ -199,6 +199,9 @@ AI_TOP_K: Final[int] = 50
 
 AI_MIN_BATCH: Final[int] = 16  # network calls are padded to 16, 32, 64, ... so only a few shapes get compiled
 AI_WEIGHTS_FILE: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safetensors"
+# The "adventure" bot: trained only on the hand-made maps of maps.json (tools/train_ai_bot.py --adventure); its
+# opponent file is ai_bot.adventure.opponent.safetensors, next to it.
+AI_ADVENTURE_WEIGHTS_FILE: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.adventure.safetensors"
 # tools/train_ai_bot.py: every second training game is played against this fixed AI (the TRAINING_CHALLENGER, always
 # its best action) instead of the opponent that gets the learner's weights after every epoch.
 # AI_TRAINING_CHALLENGER: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safetensors.good1"
