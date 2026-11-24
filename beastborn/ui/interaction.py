@@ -99,7 +99,10 @@ class Interaction:
         self._reachable: dict[Position, PathInfo] = {}
         self._plans: dict[int, AttackPlan] = {}
         self._score: int = gsm.score(self._view.active_player)
-        self.log.append(t("log.seed", seed=self._view.seed) if self._view.seed is not None else t("log.custom_game"))
+        if self._view.map_name is not None:  # a hand-made map (maps.json)
+            self.log.append(t("log.map", map=t(self._view.map_name)))
+        else:
+            self.log.append(t("log.seed", seed=self._view.seed) if self._view.seed is not None else t("log.custom_game"))
         self.log.append(round_header(self._view.round))
 
     # ------------------------------------------------------------------ derived state

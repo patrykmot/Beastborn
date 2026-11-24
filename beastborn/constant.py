@@ -27,6 +27,7 @@ GAME_TITLE: Final[str] = f"{GAME_NAME} v{GAME_VERSION}"  # shown in the browser 
 PACKAGE_DIR: Final[Path] = Path(__file__).resolve().parent
 PROJECT_DIR: Final[Path] = PACKAGE_DIR.parent
 DEFAULT_UNITS_FILE: Final[Path] = PACKAGE_DIR / "data" / "units.json"
+DEFAULT_MAPS_FILE: Final[Path] = PACKAGE_DIR / "data" / "maps.json"  # the hand-made maps (beastborn/game/maps.py)
 STATIC_DIR: Final[Path] = PACKAGE_DIR / "ui" / "web" / "static"
 LABELS_DIR: Final[Path] = PACKAGE_DIR / "data"  # labels_<language>.json: every text a player sees (beastborn/i18n.py)
 LANGUAGES: Final[tuple[str, ...]] = ("en", "pl")  # a new language = its labels file + its code here
@@ -70,6 +71,16 @@ MIN_MUD_PATCHES: Final[int] = 1
 MUD_WALK_MIN_STEPS: Final[int] = 3
 MUD_WALK_MAX_STEPS: Final[int] = 6
 TILES_PER_DENSITY_UNIT: Final[int] = 100  # "HILLS_PER_100_TILES" etc.
+
+# ====================================================================== hand-made maps (beastborn/data/maps.json)
+# Each map: "key", "name" / "description" (label keys, translated in labels_<language>.json) and three grids of
+# MAP_SIZE rows x MAP_SIZE characters: "terrain" (TERRAIN_SYMBOLS), "elevation" (digits 0..MAX_ELEVATION) and
+# "start": "1" .. str(NUM_PLAYERS) = where that player's Boss stands, MAP_NO_START elsewhere. The rest of the army
+# is placed on the free tiles closest to its Boss, as on a random map. The same rules as the map generator hold:
+# mud is level 0 and (SMOOTH_ELEVATION) neighbouring tiles differ by at most 1 level.
+MAP_KEY_PATTERN: Final[str] = r"[a-z0-9_]+"  # a map's "key": what the web client sends to start a game on it
+MAP_KEY_MAX_LENGTH: Final[int] = 64
+MAP_NO_START: Final[str] = "."
 
 # ====================================================================== unit keys ("key" in units.json)
 UNIT_BOSS: Final[str] = "boss"

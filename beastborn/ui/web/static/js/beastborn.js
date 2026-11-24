@@ -314,7 +314,10 @@ $(function () {
   $("#set-sfx-vol").on("change", () => Sound.play("blip"));  // hear the new level on release
   $("[data-lang]").on("click", function () {
     Sound.play("blip");
-    I18n.choose(this.dataset.lang).then(() => { if (state) render(); });
+    I18n.choose(this.dataset.lang).then(() => {
+      StartMaps.render();
+      if (state) render();
+    });
   });
 
   /** M: everything off, or (when all is off) everything back on. */
@@ -444,6 +447,7 @@ $(function () {
     get: (id) => request("GET", gameUrl(id)),
     intent: (id, body) => request("POST", `${gameUrl(id)}/intents`, body),
     botStep: (id) => request("POST", `${gameUrl(id)}/bot-step`),
+    maps: () => request("GET", "/api/maps"),
   };
 
   function request(method, url, body) {
@@ -549,6 +553,67 @@ $(function () {
     $("#btn-start").prop("disabled", value);
   }
 
+  // ------------------------------------------------------------------ start screen: hand-made map or random map
+  /** The battlefield of a new game: one of the hand-made maps (GET /api/maps, beastborn/data/maps.json; the first
+   * one is selected) with a small preview, or a random map from a seed (the seed field, as before). */
+  const StartMaps = (() => {
+    let maps = [];        // as the server sent them, in the file's order
+    let loaded = false;   // the request finished (maps may still be empty if it failed)
+
+    const selected = () => maps.find((m) => m.key === $("#map-select").val()) || maps[0] || null;
+    /** True when the game should be played on a random map (chosen, or no hand-made map could be loaded). */
+    const random = () => $("input[name=map-kind]:checked").val() === "random" || (loaded && !maps.length);
+
+    function load() {
+      return api.maps()
+        .done((body) => { maps = body.maps || []; })
+        .fail((xhr) => { maps = []; console.warn("maps unavailable", errorText(xhr)); })
+        .always(() => { loaded = true; render(); });
+    }
+
+    /** One small square per tile (the board's own pixel textures), lighter the higher it is; a team dot = a Boss. */
+    function previewHtml(map) {
+      const starts = new Map(map.starts.map((s) => [key(s.x, s.y), s.player]));
+      const tiles = map.board.tiles.map((row, y) => row.map((tile, x) => {
+        const player = starts.get(key(x, y));
+        const title = T(`terrain.${tile.terrain}`, {}, tile.terrain) +
+          (tile.elevation ? ` · ${T("ui.tooltip.height", { level: tile.elevation })}` : "");
+        const mark = player === undefined ? "" : `<i class="map-start" style="${team(player)}"></i>`;
+        return `<span class="map-tile map-${esc(tile.terrain)} map-elev-${tile.elevation}" title="${esc(title)}">${mark}</span>`;
+      }).join("")).join("");
+      return `<div class="map-grid" style="--cols:${map.board.width}">${tiles}</div>`;
+    }
+
+    /** Draws the choice in the current language (again after a language change). */
+    function render() {
+      const $select = $("#map-select");
+      const current = $select.val();
+      $select.html(maps.map((m) => `<option value="${esc(m.key)}">${esc(TX(m.name))}</option>`).join(""));
+      if (maps.some((m) => m.key === current)) $select.val(current);  // else the first map stays selected
+      const none = loaded && !maps.length;
+      $("#map-kind-map").prop("disabled", none);
+      if (none) $("#map-kind-random").prop("checked", true);
+      $("#maps-empty").toggleClass("d-none", !none);
+      $("#map-panel").toggleClass("d-none", random());
+      $("#random-panel").toggleClass("d-none", !random());
+      const map = selected();
+      $("#map-preview").html(map ? previewHtml(map) : "");
+      $("#map-description").text(map ? TX(map.description) : "");
+    }
+
+    /** The part of the new-game request that picks the battlefield. */
+    function choice() {
+      const map = selected();
+      if (random() || !map) {
+        const seed = $("#seed").val();
+        return { seed: seed === "" ? null : Number(seed) };
+      }
+      return { map: map.key };
+    }
+
+    return { load, render, choice };
+  })();
+
   // ------------------------------------------------------------------ screens
   function showScreen(inGame) {
     $("#start-screen").toggleClass("d-none", inGame);
@@ -632,14 +697,13 @@ $(function () {
   function startGame() {
     if (busy) return;
     Sound.play("blip");
-    const seed = $("#seed").val();
     const vsBot = $("input[name=mode]:checked").val() === "pvb";
     stopWatching();
     facing.clear();
     lastActiveUnit = null;
     setBusy(true);
     api.create({
-      seed: seed === "" ? null : Number(seed),
+      ...StartMaps.choice(),  // { map } or { seed }
       bots: vsBot ? [BOT_SEAT] : [],
     })
       .done(setState)
@@ -772,7 +836,9 @@ $(function () {
       `<i class="bi bi-trophy-fill text-warning"></i> ${state.score}</span>` +
       watchBadge()
     );
-    $("#seed-info").text(state.seed === null ? "" : T("ui.turn.seed", { seed: state.seed }));
+    $("#seed-info").text(
+      state.map ? T("ui.turn.map", { map: state.map }) : state.seed === null ? "" : T("ui.turn.seed", { seed: state.seed })
+    );
     $("#players").html(state.players.map((p) => chipHtml(
       p.index,
       (p.bot ? '<i class="bi bi-robot"></i> ' : "") +
@@ -1245,6 +1311,8 @@ $(function () {
     Pixels.hydrate(el);
   }
   $("input[name=mode]").on("change", () => { syncStartBoss(); Sound.play("blip", 0.5); });
+  $("input[name=map-kind]").on("change", () => { StartMaps.render(); Sound.play("blip", 0.5); });
+  $("#map-select").on("change", () => { StartMaps.render(); Sound.play("blip", 0.5); });
   syncStartBoss();
   $("#turn-info").on("click", "#btn-watch-continue", () => {
     watchFailed = false;
@@ -1292,8 +1360,10 @@ $(function () {
 
   const reveal = () => document.documentElement.classList.remove("i18n-loading");
   setTimeout(reveal, 1500);  // never stay hidden, even if the labels cannot be loaded
+  const mapsLoaded = StartMaps.load();
   I18n.use(I18n.language).finally(() => {
     reveal();
+    mapsLoaded.always(() => StartMaps.render());  // map names in the page's language
     const gameId = urlGameId();
     if (gameId) loadGame(gameId); else showStart();
   });

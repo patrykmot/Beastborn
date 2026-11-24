@@ -51,6 +51,7 @@ class GameView:
     phase: Phase
     winner: int | None
     seed: int | None
+    map_name: str | None = None  # label key of a hand-made map's name; None = random (seed) or custom map
 
     def unit(self, unit_id: int) -> UnitView | None:
         return next((u for u in self.units if u.id == unit_id), None)

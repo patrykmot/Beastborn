@@ -136,6 +136,33 @@ kbd { font-family: var(--px-font); border-radius: 1px; }
 .start-art { display: flex; justify-content: center; align-items: flex-end; gap: 12px; }
 .start-art .sprite { filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.45)); }
 .start-vs { align-self: center; font-family: var(--px-font); font-size: 1.1rem; }
+/* Start screen: preview of the chosen hand-made map (the board's grass / mud textures, lighter = higher) */
+.map-pick { display: flex; gap: 12px; align-items: flex-start; }
+.map-preview { flex: 0 0 auto; }
+.map-description { flex: 1 1 auto; min-width: 0; }
+.map-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 14px);
+  gap: 1px;
+  padding: 2px;
+  background: var(--ink);
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.35);
+  image-rendering: pixelated;
+}
+.map-tile { position: relative; width: 14px; height: 14px; background: url(/static/img/terrain/px/grass_0.png) center / cover; }
+.map-tile.map-mud { background-image: url(/static/img/terrain/px/mud_0.png); }
+.map-tile.map-elev-1 { filter: brightness(1.35) saturate(0.9); }
+.map-tile.map-elev-2 { filter: brightness(1.75) saturate(0.8); }
+.map-start {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--team);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+@media (max-width: 400px) {
+  .map-pick { flex-direction: column; }
+}
 .unit-card .sprite { font-size: 30px; }
 
 /* ------------------------------------------------------------------ board */

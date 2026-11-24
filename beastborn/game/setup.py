@@ -16,6 +16,7 @@ from beastborn.engine.interface import CalculationEngine
 from beastborn.engine.standard_engine import StandardCalculationEngine
 from beastborn.game.listener import GameListener
 from beastborn.game.map_generator import corner_positions, generate_board, spawn_positions
+from beastborn.game.maps import GameMap
 from beastborn.game.state import GameState
 from beastborn.game.state_machine import GameStateMachine
 
@@ -48,6 +49,26 @@ def new_game(
 
     units: dict[int, UnitState] = place_armies(board, corner_positions(), armies, engine)
     state: GameState = GameState(board=board, players=players, units=units, seed=seed)
+    return _create_machine(state, engine, start, listeners)
+
+
+def map_game(
+    game_map: GameMap,
+    engine: CalculationEngine | None = None,
+    roster: Roster | None = None,
+    player_names: Sequence[str] | None = None,
+    start: bool = True,
+    listeners: Sequence[GameListener] = (),
+) -> GameStateMachine:
+    """A game on a hand-made map (beastborn/data/maps.json): the same armies as ``new_game``, each Boss on its
+    map's start tile and the other units on the free tiles closest to it. Such a game has no seed.
+    """
+    engine = engine or StandardCalculationEngine()
+    roster = roster or load_roster()
+    players: list[Player] = make_players(player_names)  # validates the names first
+    armies: list[list[UnitStats]] = [make_army(roster) for _ in players]
+    units: dict[int, UnitState] = place_armies(game_map.board, list(game_map.starts), armies, engine)
+    state: GameState = GameState(board=game_map.board, players=players, units=units, map_name=game_map.name)
     return _create_machine(state, engine, start, listeners)
 
 

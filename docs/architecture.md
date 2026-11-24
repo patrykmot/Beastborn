@@ -113,6 +113,12 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
   `BgnEntry` per logged command). `GameRecord.to_line()` / `from_line()`, `read_bgn`, `write_bgn`, `append_bgn` read
   and write `.bgn` files; `replay(record)` plays a record to its end in a new GSM (`record.new_game()`).
 - Map generation (`map_generator.py`) is the only random part. It uses `random.Random(seed)`.
+- Hand-made maps (`maps.py`, data in `beastborn/data/maps.json`): `load_maps()` reads and checks the file (sizes,
+  symbols, mud at level 0, smooth elevation, one start tile per player) and raises `MapError` naming the map, grid and
+  row of the problem. Each map has a `key`, label keys for its `name` / `description` and three text grids (`terrain`,
+  `elevation`, `start`), one string per row, so it can be edited by hand. `map_game(game_map)` places the same armies
+  as `new_game` (Boss on its start tile, the rest nearest to it); such a game has no seed and
+  `GameView.map_name` holds the map's name label.
   Every army is the same: a Boss + `BIG_RATS_PER_PLAYER` / `PEASANTS_PER_PLAYER` / `ARCHERS_PER_PLAYER` (`constant.py`).
 
 ## UI (`beastborn/ui`)
@@ -136,8 +142,12 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
 - `intents.py` maps request JSON to the existing intents: `click` → `ClickTile`, `end_turn` → `EndTurn`.
 - `serializers.py` turns an `Interaction` into the state JSON: board, units, players, `active_unit`, what it can do (`reachable` tiles with cost and path, `targets` with exact damage), message and log. Nothing is recomputed.
 - `app.py`: `create_app(store=None)` returns the Flask app.
-  - `POST /api/games` (body: optional `seed`, and `bots: [seat]` for a bot; `players` / `size` are rejected), `GET /api/games/{id}`, `POST /api/games/{id}/intents`,
+  - `POST /api/games` (body: `map` = key of a hand-made map, or an optional `seed` for a random map - not both -,
+    and `bots: [seat]` for a bot; `players` / `size` are rejected), `GET /api/games/{id}`, `POST /api/games/{id}/intents`,
     `POST /api/games/{id}/bot-step`, `DELETE /api/games/{id}`, plus the static page at `/`.
+  - `GET /api/maps`: the hand-made maps for the start screen (name, description, preview tiles, start tiles), read
+    from `maps.json` on every request, so an edited file shows up without a restart; a broken file is a 500 with the
+    `MapError` text (random maps keep working).
   - Each intent runs under the game's lock: `interaction.handle(intent)` → `render(...)`. Intents are ignored while
     a bot plays.
   - `bot-step` (WatchState): under the game's lock the bot whose turn it is plays **one unit turn**

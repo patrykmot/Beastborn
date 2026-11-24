@@ -14,6 +14,7 @@ import json
 import os
 import random
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
 from flask import Flask, Response, abort, jsonify, render_template, request
@@ -24,14 +25,15 @@ from beastborn import constant as C
 from beastborn.control.bot import BotPlayerController
 from beastborn.control.controller import PlayerController
 from beastborn.domain.board import Board
-from beastborn.game.setup import new_game
+from beastborn.game.maps import GameMap, MapError, find_map, load_maps
+from beastborn.game.setup import map_game, new_game
 from beastborn.game.state_machine import GameStateMachine
 from beastborn.i18n import load_labels
 from beastborn.ui.interaction import Interaction
 from beastborn.ui.interface import UIIntent
 from beastborn.ui.web.intents import InvalidIntent, to_intent
 from beastborn.ui.web.schemas import IntentRequest, NewGameRequest
-from beastborn.ui.web.serializers import JSON, render
+from beastborn.ui.web.serializers import JSON, map_json, render
 from beastborn.ui.web.sessions import GameSession, SessionStore, TooManySessions
 
 M = TypeVar("M", bound=BaseModel)
@@ -87,10 +89,14 @@ def default_bot(rng: random.Random) -> PlayerController:
     return BotPlayerController(rng=rng)
 
 
-def create_app(store: SessionStore | None = None, bot_factory: BotFactory = default_bot) -> Flask:
+def create_app(
+    store: SessionStore | None = None, bot_factory: BotFactory = default_bot, maps_file: Path = C.DEFAULT_MAPS_FILE
+) -> Flask:
     """``bot_factory(rng)`` makes the controller of each bot seat (tests pass a quicker bot).
 
-    The bot's ``rng`` is seeded with the game seed, so the same seed replays the same bot moves.
+    The bot's ``rng`` is seeded with the game seed, so the same seed replays the same bot moves (a hand-made map has
+    no seed: its bot gets a fresh rng). ``maps_file``: the hand-made maps, read again for every request, so an edit
+    of the file shows up without restarting the server.
     """
     app: Flask = Flask(
         __name__,
@@ -128,11 +134,29 @@ def create_app(store: SessionStore | None = None, bot_factory: BotFactory = defa
             abort(404, description=f"Unknown language '{language}': choose one of {', '.join(C.LANGUAGES)}")
         return {"language": language, "languages": list(C.LANGUAGES), "labels": dict(load_labels(language))}
 
+    def maps() -> list[GameMap]:
+        try:
+            return load_maps(maps_file)
+        except MapError as exc:  # a broken maps.json: say what is wrong (the random map still works)
+            abort(500, description=str(exc))
+
+    @app.get("/api/maps")
+    def get_maps() -> JSON:
+        """The hand-made maps for the start screen, in the file's order (the first one is the default)."""
+        return {"maps": [map_json(m) for m in maps()]}
+
     @app.post("/api/games")
     def create_game() -> tuple[JSON, int]:
         body: NewGameRequest = parse_body(NewGameRequest)
-        gsm: GameStateMachine = new_game(seed=body.seed, player_names=player_names(body.bots))
-        seed: int | None = gsm.view().seed  # new_game() picks one when the request has none
+        gsm: GameStateMachine
+        if body.map is not None:
+            game_map: GameMap | None = find_map(maps(), body.map)
+            if game_map is None:
+                abort(422, description=f"Unknown map '{body.map}'")
+            gsm = map_game(game_map, player_names=player_names(body.bots))
+        else:
+            gsm = new_game(seed=body.seed, player_names=player_names(body.bots))
+        seed: int | None = gsm.view().seed  # new_game() picks one when the request has none; a map game has none
         controllers: dict[int, PlayerController] = {seat: bot_factory(random.Random(seed)) for seat in body.bots}
         try:
             session: GameSession = sessions.create(gsm, controllers)

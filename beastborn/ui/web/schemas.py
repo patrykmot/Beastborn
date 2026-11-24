@@ -7,21 +7,27 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from beastborn.constant import MAX_BOTS, MAX_SEED, NUM_PLAYERS
+from beastborn.constant import MAP_KEY_MAX_LENGTH, MAX_BOTS, MAX_SEED, NUM_PLAYERS
 
 IntentType = Literal["click", "end_turn"]
 
 
 class NewGameRequest(BaseModel):
-    """Every game is Player 1 vs Player 2 on the same size of map: only the seed and the bot seats are chosen."""
+    """Every game is Player 1 vs Player 2 on the same size of map: only the map and the bot seats are chosen.
+
+    The map is a hand-made one (``map``: its key in maps.json) or a random one (``seed``, or neither = a random seed).
+    """
 
     model_config = ConfigDict(extra="forbid")  # no "players" / "size" any more: say so instead of ignoring them
 
     seed: int | None = Field(None, ge=0, le=MAX_SEED)
+    map: str | None = Field(None, min_length=1, max_length=MAP_KEY_MAX_LENGTH)  # key of a hand-made map (maps.json)
     bots: list[int] = Field(default_factory=list)  # seats (player indices) played by the bot; none = player vs player
 
     @model_validator(mode="after")
     def check_bots(self) -> NewGameRequest:
+        if self.map is not None and self.seed is not None:
+            raise ValueError("Choose a map or a seed (a random map), not both")
         if len(self.bots) > MAX_BOTS:
             raise ValueError(f"At most {MAX_BOTS} bot per game")
         if len(set(self.bots)) != len(self.bots) or not all(0 <= seat < NUM_PLAYERS for seat in self.bots):

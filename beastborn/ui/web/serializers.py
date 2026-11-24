@@ -16,8 +16,10 @@ from beastborn.domain.terrain import Tile
 from beastborn.domain.unit import UnitStats
 from beastborn.engine.results import AttackResult
 from beastborn.game.attack_plan import AttackPlan
+from beastborn.game.maps import GameMap
 from beastborn.game.pathfinding import PathInfo
 from beastborn.game.view import GameView, UnitView
+from beastborn.i18n import t
 from beastborn.ui.interaction import AttackAnimation, BotSpeech, EffectAnimation, Interaction, MoveAnimation, Step
 from beastborn.ui.text import attack_formula, player_label
 
@@ -58,6 +60,7 @@ def render(game_id: str, ui: Interaction) -> JSON:
     return {
         "game_id": game_id,
         "seed": view.seed,
+        "map": t(view.map_name).to_json() if view.map_name is not None else None,  # name of a hand-made map
         "round": view.round,
         "phase": view.phase.value,
         "active_player": view.active_player,
@@ -88,6 +91,18 @@ def render(game_id: str, ui: Interaction) -> JSON:
         "actions": {"seq": ui.action_seq, "steps": [_step_json(a) for a in ui.last_actions]},
         "message": {"text": ui.message.to_json() if ui.message is not None else None, "error": ui.message_is_error},
         "log": [line.to_json() for line in list(ui.log)[-LOG_LINES:]],
+    }
+
+
+def map_json(game_map: GameMap) -> JSON:
+    """A hand-made map for the start screen: its name, description and a preview (tiles and Boss start tiles)."""
+    board: Board = game_map.board
+    return {
+        "key": game_map.key,
+        "name": t(game_map.name).to_json(),
+        "description": t(game_map.description).to_json(),
+        "board": {"width": board.width, "height": board.height, "tiles": _tiles_json(board)},
+        "starts": [{"player": index, "x": pos.x, "y": pos.y} for index, pos in enumerate(game_map.starts)],
     }
 
 

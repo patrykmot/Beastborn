@@ -117,7 +117,8 @@ class GameStateMachine:
             for u in s.sorted_units()
         )
         players: tuple[PlayerView, ...] = tuple(PlayerView(p.index, p.name, p.eliminated) for p in s.players)
-        return GameView(s.board, units, players, s.active_player, s.active_unit, s.round, s.phase, s.winner, s.seed)
+        return GameView(s.board, units, players, s.active_player, s.active_unit, s.round, s.phase, s.winner, s.seed,
+                        s.map_name)
 
     def unit_position(self, unit_id: int) -> Position | None:
         """The tile a unit stands on (None if it is not on the board)."""

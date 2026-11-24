@@ -93,7 +93,25 @@
               <label class="btn btn-outline-primary" for="mode-pvb"><i class="bi bi-robot"></i> <span data-i18n="ui.start.pvb">Player vs Ogre</span></label>
             </div>
 
-            <div class="mb-3">
+            <!-- The battlefield: a hand-made map (beastborn/data/maps.json, the first one is selected) or a random one -->
+            <div class="btn-group w-100 mb-3" role="group" aria-label="Battlefield" data-i18n-aria-label="ui.start.map_kind">
+              <input type="radio" class="btn-check" name="map-kind" id="map-kind-map" value="map" checked>
+              <label class="btn btn-outline-secondary" for="map-kind-map"><i class="bi bi-map-fill"></i> <span data-i18n="ui.start.maps">Battlefields</span></label>
+              <input type="radio" class="btn-check" name="map-kind" id="map-kind-random" value="random">
+              <label class="btn btn-outline-secondary" for="map-kind-random"><i class="bi bi-shuffle"></i> <span data-i18n="ui.start.random_map">Random map</span></label>
+            </div>
+
+            <div id="map-panel" class="mb-3">
+              <label class="form-label" for="map-select" data-i18n="ui.start.map">Map</label>
+              <select class="form-select" id="map-select"></select>
+              <div class="map-pick mt-2">
+                <div id="map-preview" class="map-preview" role="img" aria-label="Map preview" data-i18n-aria-label="ui.start.map_preview"></div>
+                <p id="map-description" class="map-description text-secondary small mb-0"></p>
+              </div>
+            </div>
+
+            <div id="random-panel" class="mb-3 d-none">
+              <p id="maps-empty" class="text-warning small d-none" data-i18n="ui.start.no_maps">No battlefields could be loaded - play a random map.</p>
               <label class="form-label" for="seed"><span data-i18n="ui.start.seed">Seed</span> <span class="text-secondary small" data-i18n="ui.start.optional">(optional)</span></label>
               <input class="form-control" id="seed" type="number" min="0" placeholder="random" data-i18n-placeholder="ui.start.random">
             </div>
