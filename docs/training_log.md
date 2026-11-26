@@ -66,3 +66,7 @@ Looks super good. Benchmark won 64% vs ai_bot.safetensors.good4.20261115
 Looks super good. Benchmark  won 66% vs ai_bot.safetensors.good4.20261115
 
 ![img_1.png](pic/img_14.png)
+
+# Results of trainingADVENTURE (2026.11.26)
+Looks not so good, most of the games are ending as stopped - add killing of boss at the end?
+![img_1.png](pic/img_15.png)
