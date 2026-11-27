@@ -142,3 +142,18 @@ def test_bot_turn_is_watched_and_the_bot_speaks():
     speech = ui.last_actions[-1]
     assert speech == BotSpeech(ui.action_seq, 1, 2, raw("start line"))  # a plain test line, not a label key
     assert str(ui.log[-1]) == 'Player 2: "start line"'
+
+
+def test_only_the_bots_boss_speaks():
+    """Whichever unit of the bot played the turn, the bubble is over its Boss."""
+    from beastborn.control import BotPlayerController, BotVoice, Mood, RandomAllFindActionStrategy
+    from beastborn.ui.interaction import BotSpeech
+
+    gsm = custom_game(FLAT, [(0, KING, (0, 0)), (1, SOLDIER, (4, 2)), (1, KING, (4, 0))])
+    voice = BotVoice({mood: ["line"] for mood in Mood})
+    ui = Interaction(gsm, controllers={1: BotPlayerController(1, voice, find_action_strategy=RandomAllFindActionStrategy())})
+    ui.handle(EndTurn())
+    assert ui.active_unit.owner == 1 and not ui.active_unit.is_boss  # the bot's Soldier plays
+    assert ui.tick() is True
+    boss = next(u for u in ui.view.units_of(1) if u.is_boss)
+    assert [a for a in ui.last_actions if isinstance(a, BotSpeech)] == [BotSpeech(ui.action_seq, 1, boss.id, raw("line"))]

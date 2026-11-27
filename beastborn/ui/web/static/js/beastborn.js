@@ -187,6 +187,11 @@ $(function () {
       error: [0.4, 0, 110, 0, 0.08, 0.08, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0.3],
       win: [0.5, 0, 392, 0.02, 0.24, 0.35, 1, 1, 0, 0, 196, 0.12, 0.12],
       lose: [0.5, 0, 330, 0.02, 0.3, 0.4, 1, 1, -2, 0, -110, 0.15],
+      // the end of a game against the bot: a happy boing per hop and a little fanfare, or a sad cry and a thud
+      hop: [0.4, 0, 300, 0.01, 0.05, 0.12, 1, 1, 14],
+      yay: [0.45, 0, 523, 0.02, 0.22, 0.3, 1, 1, 0, 0, 262, 0.06, 0.12, 0, 0, 0, 0, 0.8],
+      cry: [0.45, 0.05, 560, 0.04, 0.3, 0.5, 2, 1.6, -7, -0.3, 0, 0, 0, 0.05, 0, 0.05, 0, 0.75, 0.05, 0.3],
+      thud: [0.6, 0.1, 70, 0, 0.04, 0.22, 4, 1, -2, 0, 0, 0, 0, 0.6, 0, 0.3],
     };
     const MASTER = 0.5;  // ZzFX volume at 100%
     let engine = null;   // ZZFX once loaded
@@ -204,16 +209,19 @@ $(function () {
       return loading;
     }
 
-    function play(name, volume = 1) {
+    /** ``pitch``: the sound's frequency times this (1.26 = a major third up). */
+    function play(name, volume = 1, pitch = 1) {
       const level = Settings.level("sfx");
       if (level === 0) return;
       if (!engine) {
-        if (loading) loading.then(() => engine && play(name, volume));
+        if (loading) loading.then(() => engine && play(name, volume, pitch));
         return;
       }
       try {
         engine.volume = MASTER * level;
-        engine.playSamples([engine.buildSamples(...SFX[name])], volume);
+        const params = [...SFX[name]];
+        params[2] *= pitch;
+        engine.playSamples([engine.buildSamples(...params)], volume);
       } catch (err) { /* a sound must never break the game */ }
     }
 
@@ -642,6 +650,7 @@ $(function () {
 
   function setState(newState) {
     state = newState;
+    rememberBosses();
     seenSeq = state.actions.seq;
     if (urlGameId() !== state.game_id) history.replaceState(null, "", `/?game=${state.game_id}`);
     $("#game-badge").text(state.game_id.slice(0, 8)).attr("title", T("ui.game_title", { id: state.game_id }));
@@ -1107,7 +1116,10 @@ $(function () {
     "anim-attack": ["pose-attack", "sheet-attack"],
     "anim-hurt": ["pose-hurt", "sheet-hurt"],
     "anim-die": ["pose-die"],
+    "anim-cheer": ["pose-cheer"],
+    "anim-fall": ["pose-fall"],
   };
+  const POSE_STAYS = new Set(["anim-die", "anim-fall"]);  // the unit stays in the last frame
 
   /** Plays a CSS state animation (anim-attack / anim-hurt / anim-die) on a unit; resolves on animationend. */
   function pose($unit, name, fallbackMs) {
@@ -1120,7 +1132,7 @@ $(function () {
       const done = () => {
         clearTimeout(timer);
         el.removeEventListener("animationend", onEnd);
-        if (name !== "anim-die") el.classList.remove(name);  // back to idle
+        if (!POSE_STAYS.has(name)) el.classList.remove(name);  // back to idle
         resolve();
       };
       const onEnd = (e) => { if (POSE_ENDS[name].includes(e.animationName)) done(); };
@@ -1290,8 +1302,10 @@ $(function () {
     }
   }
 
-  /** The bot's line in a bubble above its unit; it stays a moment after the board is redrawn. */
+  /** The bot's line in a bubble above its Boss (only the Boss speaks); it stays a moment after the board is
+   *  redrawn: long enough for small kids to read it. */
   async function speak(a) {
+    $("#fx .fx-speech").remove();  // one bubble at a time: the Boss says one thing after another
     const tile = $(`#board .unit[data-unit=${a.unit_id}]`).closest(".tile")[0];
     if (!tile) return;
     const c = tileCenter([Number(tile.dataset.x), Number(tile.dataset.y)]);
@@ -1309,11 +1323,49 @@ $(function () {
       { transform: at(pos), opacity: 1, offset: 0.08 },
       { transform: at(pos), opacity: 1, offset: 0.85 },
       { transform: at(pos, 0, -6), opacity: 0 },
-    ], { duration: REDUCED_MOTION ? 2200 : 2800, easing: "steps(28, end)", fill: "forwards" });
-    await wait(900);  // time to read it before the next bot turn starts
+    ], { duration: REDUCED_MOTION ? 3200 : 3800, easing: "steps(38, end)", fill: "forwards" });
+    await wait(1900);  // time to read it before the next bot turn starts
   }
 
   // ------------------------------------------------------------------ the end of a game against the bot
+  /* Where each player's Boss last stood (this game): a Boss that fell (killed, or the sand ran out) is off the
+   * board in the last state, so the finale draws it there again to fall over. */
+  const lastBoss = new Map();
+  let lastBossGame = null;
+
+  function rememberBosses() {
+    if (lastBossGame !== state.game_id) { lastBoss.clear(); lastBossGame = state.game_id; }
+    state.units.filter((u) => u.boss).forEach((u) => lastBoss.set(u.owner, u));
+  }
+
+  /** Before the big ending of a game against the bot (about 2.5 s, never more than 3): the human's Boss hops three
+   *  times for joy with a happy boing and a fanfare (won), or cries out and falls over (lost: killed or out of time). */
+  async function finale(kind) {
+    const human = state.players.find((p) => !p.bot);
+    await wait(300);  // a look at the last move first
+    if (!human) return;
+    if (kind === "win") {
+      const boss = state.units.find((u) => u.boss && u.owner === human.index);
+      const $unit = boss ? $unitEl(boss.id) : $();
+      if (!$unit.length) return;
+      $unit.closest(".tile").css("z-index", 7);  // jumps above the tiles around it
+      [0, 450, 900].forEach((ms, i) => setTimeout(() => Sound.play("hop", 0.8, [1, 1.26, 1.5][i]), ms));
+      setTimeout(() => Sound.play("yay"), 1350);
+      await pose($unit, "anim-cheer", 1350);
+      await wait(800);
+      return;
+    }
+    const boss = lastBoss.get(human.index);
+    const $where = boss ? $tile(boss.x, boss.y) : $();
+    if (!$where.length) return;
+    $where.children(".unit").remove();  // an empty tile: it fell there (or the sand took it)
+    const $ghost = $(unitHtml({ ...boss, effects: [] })).addClass("fallen").appendTo($where);
+    Sound.play("cry");
+    setTimeout(() => Sound.play("thud", 0.8), 1050);
+    await pose($ghost, "anim-fall", 1300);
+    await wait(700);
+  }
+
   const ENDING_PICTURES = ["/static/img/win_game.jpg", "/static/img/lost_game.jpg"];
   let endingPreloaded = false;
   let endingShown = false;
@@ -1368,7 +1420,9 @@ $(function () {
     if (bot && (winner !== null || timeOut)) {  // against the bot: the big ending instead of the small window
       const kind = timeOut || winner === bot.index ? "lost" : "win";
       const gen = generation;
-      setTimeout(() => { if (gen === generation && state) showEnding(kind, timeOut); }, 600);  // a look at the last move first
+      finale(kind)
+        .catch((err) => console.warn("finale skipped", err))  // the ending must come anyway
+        .then(() => { if (gen === generation && state) showEnding(kind, timeOut); });
       return;
     }
     $("#winner-text").text(timeOut ? T("ui.end.time_title")

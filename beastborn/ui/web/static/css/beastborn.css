@@ -368,6 +368,30 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 .unit.anim-hurt .pose { animation: pose-hurt 0.36s steps(6, end) 1; }
 .unit.anim-die .pose { animation: pose-die 0.7s steps(14, end) 1 forwards; }
 .unit.anim-die .pedestal { opacity: 0.3; }
+/* the end of a game against the bot, before the big picture: the human's Boss hops three times for joy (the last hop
+   the highest), or cries out, wobbles and falls over backwards, grey (drawn again where it last stood: .fallen) */
+.unit.anim-cheer .pose { animation: pose-cheer 1.35s steps(27, end) 1; }
+@keyframes pose-cheer {
+  0%, 33.3%, 66.6%, 100% { transform: translateY(0) scale(1, 1); }
+  4%, 37%, 70% { transform: translateY(0) scale(1.12, 0.88); }
+  15%, 48% { transform: translateY(calc(var(--body) * -0.42)) scale(0.94, 1.08); }
+  82% { transform: translateY(calc(var(--body) * -0.62)) scale(0.94, 1.08) rotate(calc(10deg * var(--dir, 1))); }
+  27%, 60%, 94% { transform: translateY(0) scale(1.1, 0.9); }
+}
+.unit.fallen .bars { display: none; }
+.unit.anim-fall .pose { transform-origin: 50% 100%; animation: pose-fall 1.3s steps(26, end) 1 forwards; }
+.unit.anim-fall .pedestal { opacity: 0.35; }
+@keyframes pose-fall {
+  0% { opacity: 0; transform: rotate(0); filter: none; }
+  10% { opacity: 1; transform: rotate(0); }
+  24% { transform: rotate(calc(-7deg * var(--dir, 1))); }
+  36% { transform: rotate(calc(9deg * var(--dir, 1))); }
+  48% { transform: rotate(calc(-5deg * var(--dir, 1))); filter: none; }
+  78% { transform: translateY(calc(var(--body) * 0.06)) rotate(calc(-90deg * var(--dir, 1))); }
+  86% { transform: translateY(calc(var(--body) * 0.03)) rotate(calc(-82deg * var(--dir, 1))); }
+  100% { opacity: 1; transform: translateY(calc(var(--body) * 0.06)) rotate(calc(-90deg * var(--dir, 1)));
+         filter: grayscale(1) brightness(0.75); }
+}
 
 /* Pixel sprite sheets (img/units/sheets/sheets.json): frames of --body px in rows idle / attack / hurt */
 /* one keyframes rule per state: a CSS animation only restarts when its name changes */
@@ -572,6 +596,11 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 
 @media (prefers-reduced-motion: reduce) {
   .unit .pose, .unit .body.sheet, .reticle, .unit .badge-effect { animation: none !important; }
+  .unit.anim-fall .pose {  /* no fall to watch: it lies there already */
+    transform-origin: 50% 100%;
+    transform: translateY(calc(var(--body) * 0.06)) rotate(calc(-90deg * var(--dir, 1)));
+    filter: grayscale(1) brightness(0.75);
+  }
 }
 
 .card-header .text-normal { font-family: var(--bs-body-font-family); text-transform: none; letter-spacing: 0; }

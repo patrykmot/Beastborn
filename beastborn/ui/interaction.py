@@ -66,11 +66,11 @@ class EffectAnimation:
 
 @dataclass(frozen=True)
 class BotSpeech:
-    """What the bot said after one of its unit turns (shown after that turn's moves and attacks)."""
+    """What the bot said after one of its unit turns (shown after that turn's moves and attacks), by its Boss."""
 
     seq: int  # number of the command it talks about
     player: int
-    unit_id: int  # the unit that played the turn
+    unit_id: int  # the bot's Boss: only the Boss speaks, whichever unit played the turn
     text: Text
 
 
@@ -228,12 +228,12 @@ class Interaction:
         """Let the non-human controller (bot) whose turn it is play one command. True = it did.
 
         A bot's command is a whole unit turn. What the bot says about it is added to the log and to
-        ``last_actions`` (after that turn's moves and attacks). ``last_actions`` then holds just this turn.
+        ``last_actions`` (after that turn's moves and attacks), spoken by the bot's Boss (no bubble without a Boss on
+        the board). ``last_actions`` then holds just this turn.
         """
         if not self.watching:
             return False
         player: int = self.view.active_player
-        unit_id: int | None = self.view.active_unit
         controller: PlayerController = self.controllers[player]
         command: Command | None = controller.choose_command(self.gsm)
         if command is None:
@@ -242,9 +242,11 @@ class Interaction:
         if not self.submit(command):
             return False
         said: str | None = controller.last_message if isinstance(controller, BotPlayerController) else None
-        if said and unit_id is not None:
+        if said:
             text: Text = bot_line(said)
-            self.last_actions.append(BotSpeech(self.action_seq, player, unit_id, text))
+            boss: UnitView | None = next((u for u in self.view.units_of(player) if u.is_boss), None)
+            if boss is not None:
+                self.last_actions.append(BotSpeech(self.action_seq, player, boss.id, text))
             self.log.append(t("log.says", player=player_label(self.view, player), text=text))
         return True
 
