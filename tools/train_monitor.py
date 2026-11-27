@@ -663,7 +663,7 @@ class BenchmarkPanel(tk.Frame):
         self.button.pack(side="right")
         opponent = benchmark_opponent()
         tk.Label(self, text=f"every {C.BENCHMARK_EVERY_EPOCHS} epochs: {C.BENCHMARK_GAMES} games vs {opponent}, "
-                            f"max {C.BENCHMARK_MAX_TURNS} turns", bg=PANEL, fg=MUTED, font=FONT_SMALL,
+                            f"max {C.MAX_GAME_TURNS} turns", bg=PANEL, fg=MUTED, font=FONT_SMALL,
                  anchor="w").pack(fill="x", pady=(4, 0))
         self.status = tk.Label(self, text="", bg=PANEL, fg=MUTED, font=FONT_SMALL, anchor="w")
         self.status.pack(fill="x")
@@ -1431,7 +1431,7 @@ def tensor_health(name: str, array, before) -> TensorHealth:
 def _network_sizes(arrays: dict) -> dict[str, int]:
     """AfterstateNet's size arguments that its __init__ takes, read from the tensor shapes: ``channels`` / ``filters``
     = input / output planes of the first convolution, ``blocks`` = how many ``blocks.<n>.`` there are, ``size`` =
-    board side, from the first linear layer's inputs and the last convolution's outputs."""
+    board side, from the first linear layer's inputs (less the AI_TIME_INPUTS) and the last convolution's outputs."""
     import math
 
     convs = [a.shape for a in arrays.values() if a.ndim == 4]
@@ -1439,8 +1439,9 @@ def _network_sizes(arrays: dict) -> dict[str, int]:
     sizes: dict[str, int] = {}
     if convs:
         sizes["filters"], sizes["channels"] = int(convs[0][0]), int(convs[0][1])
-        if linears and linears[0][1] % convs[-1][0] == 0:
-            sizes["size"] = math.isqrt(linears[0][1] // convs[-1][0])
+        board_inputs = linears[0][1] - C.AI_TIME_INPUTS if linears else 0
+        if linears and board_inputs % convs[-1][0] == 0:
+            sizes["size"] = math.isqrt(board_inputs // convs[-1][0])
     blocks = {m.group(1) for name in arrays if (m := re.match(r"blocks\.(\d+)\.", name))}
     if blocks:
         sizes["blocks"] = len(blocks)
@@ -1473,13 +1474,14 @@ def build_network(arrays: dict, slope: float):
 
 def sample_states(records: list, count: int, channels: int):
     """``count`` afterstates as the network sees them in training (each one for the player who just moved), evenly
-    taken from the moves of ``records`` (recorded games); from random games when there are none. And where from."""
+    taken from the moves of ``records`` (recorded games); from random games when there are none: their planes, their
+    times left and where from."""
     import random
 
     import numpy as np
 
     from beastborn import constant as BC
-    from beastborn.control.ai_find_action_strategy import AIFindActionStrategy
+    from beastborn.control.ai_find_action_strategy import AIFindActionStrategy, time_left
     from beastborn.control.find_action_strategy import RandomAllFindActionStrategy
     from beastborn.game.setup import new_game
 
@@ -1487,6 +1489,7 @@ def sample_states(records: list, count: int, channels: int):
         raise ValueError(f"the network reads {channels} input planes, the game encodes {BC.AI_CHANNELS}")
     encoder = AIFindActionStrategy()  # only its board encoding (no network is built)
     states: list = []
+    times: list = []
     games: int = 0
 
     def play(gsm, commands) -> None:
@@ -1495,6 +1498,7 @@ def sample_states(records: list, count: int, channels: int):
             if command is None or not gsm.submit(command).ok:
                 return
             states.append(encoder.state_to_tensor(gsm, me))
+            times.append(time_left(gsm.view()))
 
     for record in reversed(records):
         try:
@@ -1507,11 +1511,11 @@ def sample_states(records: list, count: int, channels: int):
     if not states:  # no recorded games: a few random ones
         rng = random.Random(1)
         for seed in range(1, 5):
-            gsm = new_game(seed)
+            gsm = new_game(seed, max_turns=BC.MAX_GAME_TURNS)
             strategy = RandomAllFindActionStrategy(rng)
 
             def moves(gsm=gsm, strategy=strategy):
-                for _ in range(BC.BENCHMARK_MAX_TURNS):
+                for _ in range(BC.MAX_GAME_TURNS):
                     actions = strategy.find_all_possible_actions(gsm)
                     yield actions[0] if actions else None
 
@@ -1520,7 +1524,8 @@ def sample_states(records: list, count: int, channels: int):
     if not states:
         raise ValueError("no states to check the network on")
     picked = np.linspace(0, len(states) - 1, min(count, len(states))).round().astype(int)
-    return np.stack([states[i] for i in picked]).astype(np.float32), f"{len(picked)} states of {source}"
+    return (np.stack([states[i] for i in picked]).astype(np.float32), np.array([times[i] for i in picked], np.float32),
+            f"{len(picked)} states of {source}")
 
 
 class _Probe:
@@ -1611,8 +1616,8 @@ def layer_health(name: str, output) -> LayerHealth:
                        nonfinite=int((~finite).sum()))
 
 
-def run_network(net, states) -> tuple[list[LayerHealth], object, dict]:
-    """Run ``net`` on ``states``: every activation's health, the predictions, and the gradient of their mean for
+def run_network(net, states, times) -> tuple[list[LayerHealth], object, dict]:
+    """Run ``net`` on ``states`` (with their ``times`` left): every activation's health, the predictions, and the gradient of their mean for
     every weight (name -> np.ndarray). ``net`` gets probes, so it is not to be used again."""
     from tinygrad import Tensor
     from tinygrad.nn.state import get_state_dict
@@ -1620,7 +1625,7 @@ def run_network(net, states) -> tuple[list[LayerHealth], object, dict]:
     params = get_state_dict(net)
     for tensor in params.values():
         tensor.requires_grad = True
-    out = net(Tensor(states))
+    out = net(Tensor(states), Tensor(times))
     out.mean().backward()
     grads = {name: t.grad.numpy() for name, t in params.items() if t.grad is not None}
 
@@ -1633,7 +1638,7 @@ def run_network(net, states) -> tuple[list[LayerHealth], object, dict]:
             patched[kind] = Tensor.__dict__.get(kind)
             setattr(Tensor, kind, recorder.activation(original, kind))
     try:
-        predicted = net(Tensor(states)).numpy()
+        predicted = net(Tensor(states), Tensor(times)).numpy()
     finally:
         for kind, original in patched.items():
             if original is None:
@@ -1656,9 +1661,9 @@ def check_network(path: Path, before: dict | None, records: list, count: int) ->
     try:
         net, sizes = build_network(arrays, report.slope or 0.0)
         report.sizes = ", ".join(f"{k} {v}" for k, v in sizes.items())
-        states, report.states_from = sample_states(records, count, sizes.get("channels", C.AI_CHANNELS))
+        states, times, report.states_from = sample_states(records, count, sizes.get("channels", C.AI_CHANNELS))
         report.states = len(states)
-        report.layers, report.output, grads = run_network(net, states)
+        report.layers, report.output, grads = run_network(net, states, times)
         for tensor in report.tensors:
             grad = grads.get(tensor.name)
             if grad is not None:

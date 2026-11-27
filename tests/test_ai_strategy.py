@@ -55,13 +55,14 @@ def winning_hit_game():
 
 # ---------------------------------------------------------------- encoding
 def test_channel_layout():
-    """Terrain (2), then 7 planes per side; the enemy's are mine + CH_ENEMY_OFFSET; every plane used once."""
+    """Terrain (2), then 7 planes per side; the enemy's are mine + CH_ENEMY_OFFSET; every plane used once. The time
+    left is no plane: it joins at the hidden layer."""
     mine = [C.CH_MY_RAT, C.CH_MY_PEASANT, C.CH_MY_ARCHER, C.CH_MY_BOSS, C.CH_MY_HP, C.CH_MY_ENERGY, C.CH_MY_VENOM]
     enemy = [C.CH_ENEMY_RAT, C.CH_ENEMY_PEASANT, C.CH_ENEMY_ARCHER, C.CH_ENEMY_BOSS, C.CH_ENEMY_HP,
              C.CH_ENEMY_ENERGY, C.CH_ENEMY_VENOM]
     assert enemy == [ch + C.CH_ENEMY_OFFSET for ch in mine]
     assert sorted([C.CH_ELEVATION, C.CH_DIFFICULT, *mine, *enemy]) == list(range(C.AI_CHANNELS))
-    assert C.AI_CHANNELS == 16
+    assert C.AI_CHANNELS == 16 and C.AI_TIME_INPUTS == 1
     assert set(C.AI_UNIT_CHANNELS) == {u.key for u in FIXED_UNITS}  # a plane for every unit type of units.json
 
 
@@ -202,7 +203,7 @@ def test_ranking_is_cached_per_state():
     strategy = AIFindActionStrategy(top_k=1)  # no sampling: the same answer twice
     calls = []
     real = strategy.predict
-    strategy.predict = lambda states: calls.append(len(states)) or real(states)
+    strategy.predict = lambda states, times: calls.append(len(states)) or real(states, times)
     first = strategy.find_all_possible_actions(gsm)
     assert strategy.find_all_possible_actions(gsm) == first and len(calls) == 1
 
@@ -234,26 +235,26 @@ def planes(seed):
 def test_memory_size_and_only_learning_mode_remembers():
     strategy = AIFindActionStrategy(AIMode.LEARNING, memory_size=5)
     for i in range(7):
-        strategy.remember(planes(i), 0.1, planes(i + 1), False)
+        strategy.remember(planes(i), 1.0, 0.1, planes(i + 1), 0.9, False)
     assert len(strategy.memory) == 5 and strategy.train_step(8) is None
     with pytest.raises(RuntimeError):
-        AIFindActionStrategy().remember(planes(0), 0.0, planes(1), True)
+        AIFindActionStrategy().remember(planes(0), 1.0, 0.0, planes(1), 0.0, True)
 
 
 def test_targets():
     strategy = AIFindActionStrategy("LEARNING", gamma=0.5)
-    strategy.remember(planes(0), 0.3, planes(1), True)
-    strategy.remember(planes(2), 0.3, planes(3), False)
+    strategy.remember(planes(0), 0.5, 0.3, planes(1), 0.0, True)
+    strategy.remember(planes(2), 0.5, 0.3, planes(3), 0.25, False)
     done, going_on = strategy.targets(list(strategy.memory))
     assert done == pytest.approx(0.3)  # the game ended: just the reward
-    assert going_on == pytest.approx(0.3 + 0.5 * strategy.predict(planes(3)[None].astype(np.float16)
-                                                                  .astype(np.float32))[0], abs=1e-3)
+    following = strategy.predict(planes(3)[None].astype(np.float16).astype(np.float32), np.array([0.25]))[0]
+    assert going_on == pytest.approx(0.3 + 0.5 * following, abs=1e-3)
 
 
 def test_training_lowers_the_loss():
     strategy = AIFindActionStrategy(AIMode.LEARNING, seed=1)
     for i in range(16):
-        strategy.remember(planes(i), (-1) ** i * 0.5, planes(i), True)
+        strategy.remember(planes(i), 0.5, (-1) ** i * 0.5, planes(i), 0.0, True)
     losses = [strategy.train_step(16) for _ in range(40)]
     assert losses[-1] < losses[0] / 2
 
@@ -261,14 +262,14 @@ def test_training_lowers_the_loss():
 def test_save_load_and_pickle(tmp_path):
     learner = AIFindActionStrategy(AIMode.LEARNING, seed=2)
     for i in range(16):
-        learner.remember(planes(i), 0.2 * i, planes(i), True)
+        learner.remember(planes(i), i / 16, 0.2 * i, planes(i), 0.0, True)
     for _ in range(5):
         learner.train_step(16)
     path = learner.save(tmp_path / "net.safetensors")
-    batch = np.stack([planes(i) for i in range(3)])
+    batch, times = np.stack([planes(i) for i in range(3)]), np.array([1.0, 0.5, 0.0], np.float32)
     worker = AIFindActionStrategy(weights=path)
-    assert np.allclose(worker.predict(batch), learner.predict(batch), atol=1e-5)
-    assert np.abs(worker.predict(batch)).max() > 0  # really trained, not the zero start
+    assert np.allclose(worker.predict(batch, times), learner.predict(batch, times), atol=1e-5)
+    assert np.abs(worker.predict(batch, times)).max() > 0  # really trained, not the zero start
     copy = pickle.loads(pickle.dumps(worker))
     gsm = game_after(11, 5)
     assert copy.find_all_possible_actions(gsm) == worker.find_all_possible_actions(gsm)
@@ -280,12 +281,13 @@ def test_works_from_any_thread():
     """The web server asks from a new thread per request; tinygrad may only be used by one thread."""
     strategy = AIFindActionStrategy()
     batch = np.stack([planes(i) for i in range(70)])  # a batch size (128) no other test compiles
-    here = strategy.predict(batch[:5])
+    times = np.linspace(0, 1, 70, dtype=np.float32)
+    here = strategy.predict(batch[:5], times[:5])
     results, errors = [], []
 
     def request():
         try:
-            results.append(strategy.predict(batch))
+            results.append(strategy.predict(batch, times))
         except Exception as error:  # pragma: no cover - only when the fix is missing
             errors.append(error)
 
@@ -300,14 +302,14 @@ def test_training_script_plays_saves_and_logs(tmp_path):
     from tools.train_ai_bot import train
 
     out, log_file = tmp_path / "ai.safetensors", tmp_path / "train.log"
-    summary = train(games=2, max_turns=12, out=out, log_file=log_file, seed=5, epochs=1, challenger_weights=None)
+    summary = train(games=2, max_game_turns=12, out=out, log_file=log_file, seed=5, epochs=1, challenger_weights=None)
     assert summary.games == 2 and summary.next_seed == 7 and out.is_file()
     text = log_file.read_text(encoding="utf-8")
     assert "game 1/2 seed" in text and "game 2/2 seed" in text and "--load" in text  # the map seed is fixed now
     assert out.with_name("ai.opponent.safetensors").is_file()  # the opponent got the learner's weights
     benchmark_games = tmp_path / "train.benchmark.bgn"
     benchmark_games.write_text("last run's games\n", encoding="utf-8")
-    again = train(games=1, load=out, out=out, log_file=log_file, max_turns=6, epochs=1,  # continue
+    again = train(games=1, load=out, out=out, log_file=log_file, max_game_turns=6, epochs=1,  # continue
                   csv_file=tmp_path / "train.csv", challenger_weights=None)
     assert again.games == 1
     text = log_file.read_text(encoding="utf-8")

@@ -141,6 +141,12 @@
             <div id="turn-info" class="fw-semibold"></div>
             <span id="seed-info" class="small text-secondary"></span>
           </div>
+          <!-- The sands of time: only in a game against the bot (MAX_GAME_TURNS unit turns), filled in by beastborn.js -->
+          <div id="sands" class="sands d-none" role="img">
+            <span class="sands-glass"></span>
+            <div class="sands-track" aria-hidden="true"><span class="sands-fill"></span></div>
+            <span class="sands-count" aria-hidden="true"></span>
+          </div>
           <div id="players" class="d-flex flex-wrap gap-2 mt-2"></div>
         </div>
       </div>
@@ -182,6 +188,7 @@
   <div class="ending-fx" aria-hidden="true"></div>
   <div class="ending-flash" aria-hidden="true"></div>
   <div class="ending-text">
+    <div id="ending-hourglass" class="ending-hourglass" aria-hidden="true"></div>
     <h1 id="ending-title" class="ending-title"></h1>
     <p id="ending-sub" class="ending-sub"></p>
     <p id="ending-rounds" class="ending-rounds"></p>

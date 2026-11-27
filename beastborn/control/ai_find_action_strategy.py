@@ -24,7 +24,10 @@ Modes (``AIMode``): WORKING rates and sorts. LEARNING also keeps a replay memory
 Training games: ``tools/train_ai_bot.py``.
 
 The network reads ``constant.MAP_SIZE`` x ``MAP_SIZE`` boards, the size of every game; a custom board of another
-size raises ``ValueError``.
+size raises ``ValueError``. Next to the planes it reads how much time is left (``time_left``: the turns not over yet /
+the game's turn limit, constant.MAX_GAME_TURNS), one number that joins the board features at the hidden layer, so it
+can learn to hurry. An afterstate is therefore its planes and its time, everywhere: ``Ranked``, ``Transition``,
+``predict``.
 
 Read only, like every strategy: each action is tried with ``submit`` and always undone with ``rollback``.
 
@@ -91,12 +94,15 @@ class Ranked:
     value: float  # score / AI_SCORE_SCALE + net, or +inf / -inf for a won / lost game
     score: int  # score difference after the action (my score minus my opponent's)
     afterstate: np.ndarray  # (AI_CHANNELS, MAP_SIZE, MAP_SIZE), float32
+    time: float  # time_left after the action (1.0 = all the time, 0.0 = it has run out)
 
 
 class Transition(NamedTuple):
     state: np.ndarray  # float16
+    time: float  # the state's time_left
     reward: float
     next_state: np.ndarray  # float16
+    next_time: float  # the next state's time_left (0.0 when ``done``: not read)
     done: bool
 
 
@@ -106,6 +112,13 @@ def score_difference(gsm: GameStateMachine, me: int) -> int:
 
 def scale_score_for_ai(score):
     return score / C.AI_SCORE_SCALE
+
+
+def time_left(view: GameView) -> float:
+    """The network's time input: unit turns not over yet / the game's turn limit (1.0 = all the time, 0.0 = it has
+    run out); 1.0 in a game without a limit. The same for both sides."""
+    left: int | None = view.turns_left
+    return 1.0 if left is None or view.max_turns is None else left / view.max_turns
 
 
 def top_k_probabilities(values: Sequence[float], temperature: float = 1.0) -> list[float]:
@@ -221,7 +234,8 @@ class ResBlock:
 
 
 class AfterstateNet:
-    """Mini-ResNet: (B, AI_CHANNELS, 10, 10) afterstates -> (B,) how the score will change later (for the mover).
+    """Mini-ResNet: (B, AI_CHANNELS, 10, 10) afterstates and (B,) times left -> (B,) how the score will change later
+    (for the mover). The time joins the flattened head at the hidden layer (AI_TIME_INPUTS more inputs).
 
     Every activation is LeakyReLU with slope ``leaky_slope`` below 0 (a new network: AI_LEAKY_SLOPE), so a unit never
     stops learning ("dying ReLU" once killed the 2-channel head). Slope 0 = plain ReLU: networks saved before the slope
@@ -234,7 +248,7 @@ class AfterstateNet:
         self.stem: nn.Conv2d = nn.Conv2d(channels, filters, 3, padding=1)
         self.blocks: list[ResBlock] = [ResBlock(filters, leaky_slope) for _ in range(blocks)]
         self.head: nn.Conv2d = nn.Conv2d(filters, 2, 1)
-        self.hidden: nn.Linear = nn.Linear(2 * size * size, 128)
+        self.hidden: nn.Linear = nn.Linear(2 * size * size + C.AI_TIME_INPUTS, 128)  # + the time left
         self.value: nn.Linear = nn.Linear(128, 1)
         # A new network predicts exactly 0 (the order is then the exact score order). Only the last layer: its
         # inputs are not zero, so it still learns from the first step.
@@ -242,11 +256,12 @@ class AfterstateNet:
         assert self.value.bias is not None
         self.value.bias = Tensor.zeros(1).contiguous().realize()
 
-    def __call__(self, x: Tensor) -> Tensor:
+    def __call__(self, x: Tensor, turns_left: Tensor) -> Tensor:
         x = self.stem(x).leaky_relu(self.leaky_slope)
         for block in self.blocks:
             x = block(x)
         x = self.head(x).leaky_relu(self.leaky_slope).flatten(1)
+        x = x.cat(turns_left.reshape(-1, C.AI_TIME_INPUTS), dim=1)  # the time left joins the board features
         return self.value(self.hidden(x).leaky_relu(self.leaky_slope)).flatten()
 
 
@@ -354,6 +369,7 @@ class AIFindActionStrategy(FindActionStrategy):
         other: int = opponent(me)
         actions: list[Command] = self.base.find_all_possible_actions(gsm)
         states: np.ndarray = np.zeros((len(actions), C.AI_CHANNELS, C.MAP_SIZE, C.MAP_SIZE), np.float32)
+        times: np.ndarray = np.zeros(len(actions), np.float32)
         scores: list[int] = []
         exact: list[float | None] = []  # +inf / -inf for a finished game, else None
         for index, action in enumerate(actions):
@@ -366,24 +382,27 @@ class AIFindActionStrategy(FindActionStrategy):
             try:
                 view: GameView = gsm.view()
                 self._encode(view, me, states[index])
+                times[index] = time_left(view)
                 scores.append(gsm.score(me) - gsm.score(other))  # = score_difference(gsm, me)
                 exact.append(None if view.phase is not Phase.GAME_OVER or view.winner is None
                              else float("inf") if view.winner == me else float("-inf"))
             finally:
                 gsm.rollback()
-        predicted: np.ndarray = self.predict(states)
+        predicted: np.ndarray = self.predict(states, times)
         #formatted = [(s, round(float(p), 4)) for s, p in zip(scores, predicted)]
         # log.info("rank -> (score, predicted) = " + str(formatted))
         values: list[float] = [
             e if e is not None else scale_score_for_ai(s) + float(p) for e, s, p in zip(exact, scores, predicted) # WHy this is  scale_score_for_ai(s) + float(p) ?
         ]
         order: list[int] = sorted(range(len(actions)), key=lambda i: -values[i])  # stable: ties keep the base order
-        ranked: tuple[Ranked, ...] = tuple(Ranked(actions[i], values[i], scores[i], states[i]) for i in order)
+        ranked: tuple[Ranked, ...] = tuple(Ranked(actions[i], values[i], scores[i], states[i], float(times[i]))
+                                           for i in order)
         self._cache = (weakref.ref(gsm), gsm.version, ranked)
         return list(ranked)
 
     def state_to_tensor(self, gsm: GameStateMachine, me: int) -> np.ndarray:
-        """The board now as the network sees it, for player ``me``: (AI_CHANNELS, 10, 10), float32."""
+        """The board now as the network sees it, for player ``me``: (AI_CHANNELS, 10, 10), float32. Its time input:
+        ``time_left(gsm.view())``."""
         view: GameView = gsm.view()
         self._check_board(view)
         out: np.ndarray = np.zeros((C.AI_CHANNELS, C.MAP_SIZE, C.MAP_SIZE), np.float32)
@@ -393,20 +412,24 @@ class AIFindActionStrategy(FindActionStrategy):
     _state_to_tensor = state_to_tensor  # the name used in the request (12_AIBoot.md)
 
     @_on_tinygrad_thread
-    def predict(self, states: np.ndarray) -> np.ndarray:
-        """The network's part of the value for each afterstate (no training). The batch is padded to 16, 32, 64...
-        so only a few shapes are ever compiled."""
+    def predict(self, states: np.ndarray, times: np.ndarray) -> np.ndarray:
+        """The network's part of the value for each afterstate (its planes and its time left; no training). The batch
+        is padded to 16, 32, 64... so only a few shapes are ever compiled."""
         count: int = len(states)
+        if count != len(times):
+            raise ValueError(f"{count} afterstates but {len(times)} times")
         if count == 0:
             return np.zeros(0, np.float32)
         size: int = max(C.AI_MIN_BATCH, 1 << (count - 1).bit_length())
         padded: np.ndarray = np.zeros((size, *states.shape[1:]), np.float32)
         padded[:count] = states
-        forward: Callable[[Tensor], Tensor] | None = self._forward.get(size)
+        padded_times: np.ndarray = np.zeros(size, np.float32)
+        padded_times[:count] = times
+        forward: Callable[[Tensor, Tensor], Tensor] | None = self._forward.get(size)
         if forward is None:
             net: AfterstateNet = self._model()
-            forward = self._forward[size] = TinyJit(lambda x: net(x).realize())
-        return forward(Tensor(padded)).numpy()[:count]
+            forward = self._forward[size] = TinyJit(lambda x, t: net(x, t).realize())
+        return forward(Tensor(padded), Tensor(padded_times)).numpy()[:count]
 
     @staticmethod
     def _check_board(view: GameView) -> None:
@@ -450,11 +473,13 @@ class AIFindActionStrategy(FindActionStrategy):
         return self._net
 
     # ------------------------------------------------------------------ learning
-    def remember(self, state: np.ndarray, reward: float, next_state: np.ndarray, done: bool) -> None:
-        """Store one transition of a player: afterstate -> (reward) -> that player's best next afterstate."""
+    def remember(self, state: np.ndarray, time: float, reward: float, next_state: np.ndarray, next_time: float,
+                 done: bool) -> None:
+        """Store one transition of a player: afterstate (planes, time left) -> (reward) -> that player's best next
+        afterstate (planes, time left)."""
         self._require_learning()
-        self.memory.append(Transition(state.astype(np.float16), float(reward), next_state.astype(np.float16),
-                                      bool(done)))
+        self.memory.append(Transition(state.astype(np.float16), float(time), float(reward),
+                                      next_state.astype(np.float16), float(next_time), bool(done)))
 
     @_on_tinygrad_thread
     def train_step(self, batch_size: int = C.AI_BATCH_SIZE) -> float | None:
@@ -464,29 +489,31 @@ class AIFindActionStrategy(FindActionStrategy):
             return None
         batch: list[Transition] = self._rng.sample(self.memory, batch_size)
         states: np.ndarray = np.stack([t.state for t in batch]).astype(np.float32)
+        times: np.ndarray = np.array([t.time for t in batch], np.float32)
         targets: np.ndarray = self.targets(batch)
-        step: Callable[[Tensor, Tensor], Tensor] | None = self._train.get(batch_size)
+        step: Callable[[Tensor, Tensor, Tensor], Tensor] | None = self._train.get(batch_size)
         if step is None:
             step = self._train[batch_size] = TinyJit(self._step)
-        loss: float = step(Tensor(states), Tensor(targets)).item()
+        loss: float = step(Tensor(states), Tensor(times), Tensor(targets)).item()
         self._cache = None  # the network changed
         return loss
 
-    def _step(self, states: Tensor, targets: Tensor) -> Tensor:
-        """One Adam step (MSE of net(states) against targets); compiled by ``TinyJit`` in ``train_step``."""
+    def _step(self, states: Tensor, times: Tensor, targets: Tensor) -> Tensor:
+        """One Adam step (MSE of net(states, times) against targets); compiled by ``TinyJit`` in ``train_step``."""
         net: AfterstateNet = self._model()
         if self._optimizer is None:
             self._optimizer = nn.optim.Adam(get_parameters(net), lr=self.learning_rate)
         with Tensor.train():
             self._optimizer.zero_grad()
-            loss: Tensor = ((net(states) - targets) ** 2).mean().backward()
+            loss: Tensor = ((net(states, times) - targets) ** 2).mean().backward()
             return loss.realize(*self._optimizer.schedule_step()) #FIXME is this one step enough to train? Where is bigger loop?
 
     def targets(self, batch: list[Transition]) -> np.ndarray:
         """reward + gamma * net(next_state); just the reward when the game ended (``done``)."""
         rewards: np.ndarray = np.array([t.reward for t in batch], np.float32)
         done: np.ndarray = np.array([t.done for t in batch], np.float32)
-        following: np.ndarray = self.predict(np.stack([t.next_state for t in batch]).astype(np.float32))
+        following: np.ndarray = self.predict(np.stack([t.next_state for t in batch]).astype(np.float32),
+                                             np.array([t.next_time for t in batch], np.float32))
         return (rewards + self.gamma * following * (1.0 - done)).astype(np.float32)
 
     @_on_tinygrad_thread

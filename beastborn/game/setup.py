@@ -30,12 +30,14 @@ def new_game(
     player_names: Sequence[str] | None = None,
     start: bool = True,
     listeners: Sequence[GameListener] = (),
+    max_turns: int | None = None,
 ) -> GameStateMachine:
     """A ``NUM_PLAYERS``-player game on a random ``MAP_SIZE`` x ``MAP_SIZE`` map, the same army (see ``make_army``)
     in each player's corner.
 
     The same seed always produces the same map. ``player_names``: one per player (default ``Player 1``,
-    ``Player 2``). ``listeners``: given to the ``GameStateMachine``.
+    ``Player 2``). ``listeners``: given to the ``GameStateMachine``. ``max_turns``: the game's turn limit, the sands
+    of time (``MAX_GAME_TURNS`` in every game with a bot); None = no limit.
     """
     engine = engine or StandardCalculationEngine()
     roster = roster or load_roster()
@@ -48,7 +50,7 @@ def new_game(
     armies: list[list[UnitStats]] = [make_army(roster) for _ in players]
 
     units: dict[int, UnitState] = place_armies(board, corner_positions(), armies, engine)
-    state: GameState = GameState(board=board, players=players, units=units, seed=seed)
+    state: GameState = GameState(board=board, players=players, units=units, seed=seed, max_turns=_limit(max_turns))
     return _create_machine(state, engine, start, listeners)
 
 
@@ -59,9 +61,11 @@ def map_game(
     player_names: Sequence[str] | None = None,
     start: bool = True,
     listeners: Sequence[GameListener] = (),
+    max_turns: int | None = None,
 ) -> GameStateMachine:
     """A game on a hand-made map (beastborn/data/maps.json): the same armies as ``new_game``, each Boss on its
     map's start tile and the other units on the free tiles closest to it. Such a game has no seed.
+    ``max_turns``: as in ``new_game``.
     """
     engine = engine or StandardCalculationEngine()
     roster = roster or load_roster()
@@ -69,7 +73,7 @@ def map_game(
     armies: list[list[UnitStats]] = [make_army(roster) for _ in players]
     units: dict[int, UnitState] = place_armies(game_map.board, list(game_map.starts), armies, engine)
     state: GameState = GameState(board=game_map.board, players=players, units=units, map_name=game_map.name,
-                                  map_key=game_map.key)
+                                  map_key=game_map.key, max_turns=_limit(max_turns))
     return _create_machine(state, engine, start, listeners)
 
 
@@ -79,8 +83,10 @@ def custom_game(
     engine: CalculationEngine | None = None,
     start: bool = True,
     listeners: Sequence[GameListener] = (),
+    max_turns: int | None = None,
 ) -> GameStateMachine:
     """A game on a hand-made board: ``placements`` = [(owner, stats, (x, y)), ...]. For tests and scenarios.
+    ``max_turns``: as in ``new_game``.
 
     The board may have any size (small boards keep tests short); there are always ``NUM_PLAYERS`` players.
     """
@@ -92,7 +98,7 @@ def custom_game(
         unit_id: make_unit(unit_id, owner, stats, Position(*xy), engine)
         for unit_id, (owner, stats, xy) in enumerate(placements, start=1)
     }
-    state: GameState = GameState(board=board, players=make_players(), units=units)
+    state: GameState = GameState(board=board, players=make_players(), units=units, max_turns=_limit(max_turns))
     return _create_machine(state, engine, start, listeners)
 
 
@@ -140,6 +146,12 @@ def make_unit(unit_id: int, owner: int, stats: UnitStats, pos: Position, engine:
         energy=engine.initial_energy(stats),
         defense=stats.defense,
     )
+
+
+def _limit(max_turns: int | None) -> int | None:
+    if max_turns is not None and max_turns < 1:
+        raise ValueError(f"max_turns must be at least 1 or None (no limit), got {max_turns}")
+    return max_turns
 
 
 def _create_machine(

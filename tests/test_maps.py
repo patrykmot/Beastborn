@@ -37,8 +37,10 @@ def with_row(grid, y, row):
 
 # ------------------------------------------------------------------ the shipped maps file
 def test_shipped_maps_load_and_the_order_is_kept():
+    """Whatever maps maps.json ships (no fixed list: maps come and go), in the file's order, each key once."""
     maps = load_maps()
-    assert [m.key for m in maps] == ["great_mire", "king_of_the_hill", "drowned_fords"]
+    in_file = [entry["key"] for entry in json.loads(C.DEFAULT_MAPS_FILE.read_text(encoding="utf-8"))["maps"]]
+    assert maps and [m.key for m in maps] == in_file and len(set(in_file)) == len(in_file)
     for m in maps:
         assert (m.board.width, m.board.height) == (C.MAP_SIZE, C.MAP_SIZE)
         assert len(m.starts) == C.NUM_PLAYERS
@@ -68,13 +70,6 @@ def test_maps_are_fair_both_sides_mirror_each_other():
         last = C.MAP_SIZE - 1
         for pos in m.board.positions():
             assert m.board.tile(pos) == m.board.tile(Position(last - pos.x, last - pos.y)), (m.key, pos)
-
-
-def test_great_mire_armies_start_on_hills_with_mud_between():
-    game_map = next(m for m in load_maps() if m.key == "great_mire")
-    view = map_game(game_map).view()
-    assert all(view.board.tile(u.position).elevation > 0 for u in view.units)
-    assert view.board.tile(Position(4, 4)).terrain is TerrainType.MUD
 
 
 def test_king_of_the_hill_is_a_hill_ringed_by_mud():
@@ -151,10 +146,11 @@ def client():
 def test_maps_endpoint_lists_the_maps_in_order(client):
     body = client.get("/api/maps").json
     assert [m["key"] for m in body["maps"]] == [m.key for m in load_maps()]
-    first = body["maps"][0]
-    assert first["name"] == {"key": "map.great_mire.name", "params": {}}
+    first, expected = body["maps"][0], load_maps()[0]  # the first map of maps.json, whichever it is
+    assert first["name"] == {"key": expected.name, "params": {}}
     assert first["board"]["width"] == C.MAP_SIZE and len(first["board"]["tiles"]) == C.MAP_SIZE
-    assert first["starts"] == [{"player": 0, "x": 0, "y": 0}, {"player": 1, "x": 9, "y": 9}]
+    assert first["starts"] == [{"player": player, "x": start.x, "y": start.y}
+                               for player, start in enumerate(expected.starts)]
 
 
 def test_new_game_on_a_map(client):

@@ -37,7 +37,7 @@ with Warm Restarts (``cosine_annealing_temperature``) in two steps:
    half cosine to AI_TEMPERATURE_MIN and jumps back to AI_TEMPERATURE_MAX when a cycle of ``total_games_number``
    games is over (default games x AI_TEMPERATURE_CYCLE_EPOCHS: a cycle lasts that many epochs and restarts together
    with a new epoch), so the learner keeps trying other moves instead of sticking to one tactic;
-2. inside the game, per unit turn: from ``max_epoch_t`` down to 0 over ``--max-turns`` unit turns, so the play
+2. inside the game, per unit turn: from ``max_epoch_t`` down to 0 over MAX_GAME_TURNS unit turns, so the play
    gets greedier as the game goes on.
 
  Equally good actions come in random order (base strategy ``RandomAllFindActionStrategy``, repeatable
@@ -55,9 +55,13 @@ After every learner turn it collects (previous afterstate, reward, best aftersta
 (last afterstate, final reward, done). reward = score change / AI_SCORE_SCALE - AI_STEP_COST (every turn costs a
 little: quicker is better) + AI_HILL_REWARD per hill level under each of its units + AI_SWAMP_REWARD (< 0) per unit
 of it on mud (in the afterstate of its last action) + AI_PROGRESS_REWARD x how much closer its unit nearest to the
-enemy Boss got (not in the last transition); the last one also gets +- AI_WIN_REWARD for a win / loss. A game
-stopped at ``--max-turns`` did not really end, so its last afterstate (it has no next one) is left out and there is no
-end reward: the turn cost already makes stalling worse than moving on. After each game the learner does one ``train_step`` per
+enemy Boss got (not in the last transition); the last one also gets +- AI_WIN_REWARD for a win / loss.
+
+Every training game is a game against the bot, so it has the turn limit of one (MAX_GAME_TURNS, the sands of time):
+when it runs out, both Bosses fall and nobody wins ("stopped" in the log and the csv). The learner's last transition
+then gets AI_TIMEOUT_REWARD (half a lost game) instead of a score change (the time-out takes both armies off the
+board, so the score after it says nothing), so it learns to finish the fight in time. The network reads the turns
+left (its time input, next to the board planes), so it can tell a quiet start from a last chance. After each game the learner does one ``train_step`` per
 AI_TRANSITIONS_PER_TRAIN_STEP transitions it stored (batches of AI_BATCH_SIZE).
 
 The weights are saved every ``--save-every`` games, at the end, and on Ctrl+C. Continue a run with ``--load`` (only
@@ -125,7 +129,7 @@ CSV_COLUMNS: tuple[str, ...] = (  # one row per epoch in --csv (read by tools/tr
 class GameResult:
     """One game, as the learner saw it (for the epoch summary)."""
 
-    result: str  # win, loss, draw or stopped
+    result: str  # win, loss, draw or stopped (the time ran out)
     turns: int
     score: int  # the learner's final score difference
     loss: float | None  # mean training loss of the game (None = no training step)
@@ -140,7 +144,7 @@ class Summary:
     wins: int = 0
     losses: int = 0
     draws: int = 0
-    stopped: int = 0  # games stopped at --max-turns
+    stopped: int = 0  # games whose time ran out (MAX_GAME_TURNS): both Bosses fell
     steps: int = 0  # training steps
     results: list[str] = field(default_factory=list)
     next_seed: int = 0
@@ -163,7 +167,7 @@ def cosine_annealing_temperature(step: int, total_steps: int, temperature_min: f
 
 def train(
     games: int = 100, opponent_weights: Path | None = None, load: Path | None = None,
-    out: Path = C.AI_WEIGHTS_FILE, seed: int = 1, save_every: int = 10, max_turns: int = 300,
+    out: Path = C.AI_WEIGHTS_FILE, seed: int = 1, save_every: int = 10, max_game_turns: int = C.MAX_GAME_TURNS,
     log_file: Path | None = Path("train_ai_bot.log"), epochs: int = DEFAULT_EPOCHS,
     csv_file: Path | None = None, bgn_file: Path | None = None, temperature_min: float = C.AI_TEMPERATURE_MIN,
     temperature_max: float = C.AI_TEMPERATURE_MAX, total_games_number: int | None = None,
@@ -173,7 +177,8 @@ def train(
 
     Max temperature of each game: ``cosine_annealing_temperature`` from ``temperature_max`` down to
     ``temperature_min`` over a cycle of ``total_games_number`` games (None = games x AI_TEMPERATURE_CYCLE_EPOCHS, i.e.
-    that many epochs), then a warm restart. Inside a game it falls from there to 0 over ``max_turns`` unit turns.
+    that many epochs), then a warm restart. Inside a game it falls from there to 0 over ``max_game_turns`` unit turns.
+    ``max_game_turns``: the turn limit of every game (MAX_GAME_TURNS, as against the bot; shorter = quicker tests).
     The opponent: ``opponent_weights`` (None = ``load``; no file = a new network), always its best action.
     After every epoch the opponent gets the learner's weights: they are saved to its file and loaded again.
     ``challenger_weights``: the TRAINING_CHALLENGER, a fixed AI (always its best action) that plays every second game
@@ -205,7 +210,7 @@ def train(
         log.info("Training: %d epochs x %d games from seed %d vs ai (%s), max %d unit turns, "
                  "temperature %.2f..%.2f per game (cosine, restart every %d games), then down to 0 in a game, "
                  "save every %d to %s", epochs, games, seed,
-                 frozen.weights or "new network", max_turns,
+                 frozen.weights or "new network", max_game_turns,
                  temperature_max, temperature_min, total_games_number, save_every, out)
         log.info("Every second game vs %s: %s", CHALLENGER_NAME,
                  challenger.weights if challenger is not None else "none (every game vs the opponent)")
@@ -234,7 +239,7 @@ def train(
                     seat: int = (summary.games // (2 if challenger is not None else 1)) % 2
                     game_map: GameMap | None = map_rng.choice(maps) if map_rng is not None and maps else None
                     played.append(_play(epoch, epochs, index, games, index, learner,
-                                        challenger if vs_challenger else frozen, rng, max_turns,
+                                        challenger if vs_challenger else frozen, rng, max_game_turns,
                                         max_epoch_t,
                                         summary, epsilon, train=not warming, bgn_file=bgn_file, seat=seat,
                                         opponent_name=CHALLENGER_NAME if vs_challenger else OPPONENT_NAME,
@@ -278,7 +283,7 @@ def getOpponent(frozen: AIFindActionStrategy | None, load: Path | None, opponent
 
 
 def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learner: AIFindActionStrategy,
-          opponent_strategy: AIFindActionStrategy, rng: random.Random, max_turns: int, max_epoch_t: float,
+          opponent_strategy: AIFindActionStrategy, rng: random.Random, max_game_turns: int, max_epoch_t: float,
           summary: Summary,  epsilon: float, train: bool = True, bgn_file: Path | None = None, seat: int = 0,
           opponent_name: str = OPPONENT_NAME, game_map: GameMap | None = None) -> GameResult:
     """Game ``index`` of epoch ``epoch`` (both from 0); the learner remembers its transitions and trains after it.
@@ -287,23 +292,27 @@ def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learn
     (the opponent or the challenger).
     ``bgn_file``: the game is appended to it in BGN when it ends.
     ``game_map``: a hand-made map to play on (None = the random map of ``game_seed``).
-    Top-K temperature of each unit turn (both sides): from ``max_epoch_t`` down to 0 over ``max_turns`` unit turns.
+    ``max_game_turns``: the game's turn limit (the sands of time); when it runs out both Bosses fall.
+    Top-K temperature of each unit turn (both sides): from ``max_epoch_t`` down to 0 over ``max_game_turns`` unit
+    turns.
     """
     started: float = time.perf_counter()
     names: list[str] = [LEARNER_NAME, opponent_name] if seat == 0 else [opponent_name, LEARNER_NAME]
-    gsm: GameStateMachine = (map_game(game_map, player_names=names) if game_map is not None
-                             else new_game(seed=game_seed, player_names=names))
+    gsm: GameStateMachine = (map_game(game_map, player_names=names, max_turns=max_game_turns) if game_map is not None
+                             else new_game(seed=game_seed, player_names=names, max_turns=max_game_turns))
     where: str = f"map {game_map.key}" if game_map is not None else f"seed {game_seed}"
     recorder: GameRecorder | None = GameRecorder(gsm) if bgn_file is not None else None
     pending: Ranked | None = None  # the learner's last afterstate
     losses: list[float] = []
     results: list = []
     turns: int = 0
+    last_score: int = 0  # the learner's score difference before the last unit turn (a time-out wipes the board)
     assert max_epoch_t <= 1 # Otherwise max_epoch_t^2 will be bigger not smaller!
     min_temp =  max_epoch_t * max_epoch_t
-    while gsm.phase is Phase.AWAITING_COMMAND and turns < max_turns:
-        temperature: float = cosine_annealing_temperature(turns, max_turns, min_temp, max_epoch_t)
+    while gsm.phase is Phase.AWAITING_COMMAND:  # the turn limit always ends the game
+        temperature: float = cosine_annealing_temperature(turns, max_game_turns, min_temp, max_epoch_t)
         turns += 1
+        last_score = score_difference(gsm, seat)
         if gsm.active_player != seat:
             action = get_opponent_move(gsm, opponent_strategy, rng, temperature)
             _submit(gsm, action)
@@ -313,7 +322,7 @@ def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learn
             reward: float = (scale_score_for_ai(ranked[0].score - pending.score) - C.AI_STEP_COST
                              + C.AI_PROGRESS_REWARD * _progress(pending.afterstate, ranked[0].afterstate)
                              + _terrain_reward(pending.afterstate))
-            results.append((pending.afterstate, reward, ranked[0].afterstate, False))
+            results.append((pending.afterstate, pending.time, reward, ranked[0].afterstate, ranked[0].time, False))
         pending = learner.choose(ranked, temperature)  # Proportional Top-K Sampling
         #pending = ranked[0] if rng.random() >= max_epoch_t else rng.choice(ranked)
 
@@ -321,12 +330,12 @@ def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learn
 
     if recorder is not None and bgn_file is not None:
         _append_bgn(bgn_file, recorder)
-    winner: int | None = gsm.view().winner if gsm.phase is Phase.GAME_OVER else None
+    winner: int | None = gsm.view().winner
     result: str
     bonus: float
-    game_was_stopped = gsm.phase is not Phase.GAME_OVER
-    if game_was_stopped:
-        result, bonus = "stopped", 0.0  # no end reward: the game did not end (the turn cost pushes the bot on)
+    timed_out: bool = gsm.view().timed_out
+    if timed_out:  # both Bosses fell: half a lost game, so the learner hurries
+        result, bonus = "stopped", C.AI_TIMEOUT_REWARD
         summary.stopped += 1
     elif winner is None:
         result, bonus = "draw", 0
@@ -337,12 +346,14 @@ def _play(epoch: int, epochs: int, index: int, games: int, game_seed: int, learn
     else:
         result, bonus = "loss", -C.AI_WIN_REWARD
         summary.losses += 1
-    final: int = score_difference(gsm, seat)
+    # after a time-out both armies are off the board (score difference 0): the score before the last unit turn
+    final: int = last_score if timed_out else score_difference(gsm, seat)
     score_for_network = 0
-    if pending is not None and not game_was_stopped:  # a stopped game's last afterstate has no next one: left out
-        score_for_network = scale_score_for_ai(final - pending.score) + bonus - C.AI_STEP_COST
-        results.append((pending.afterstate, score_for_network,
-                        np.zeros_like(pending.afterstate), True))
+    if pending is not None:
+        change: float = 0.0 if timed_out else scale_score_for_ai(final - pending.score)
+        score_for_network = change + bonus - C.AI_STEP_COST
+        results.append((pending.afterstate, pending.time, score_for_network,
+                        np.zeros_like(pending.afterstate), 0.0, True))
 
     for r in results:  # every turn cost and every step towards the enemy Boss is worth learning
         learner.remember(*r)
@@ -534,7 +545,6 @@ def main(argv: list[str] | None = None) -> None:
                         help="where the weights are saved (default AI_WEIGHTS_FILE, --adventure: AI_ADVENTURE_WEIGHTS_FILE)")
     parser.add_argument("--seed", type=int, default=1, help="seed of the first game (game i uses seed + i)")
     parser.add_argument("--save-every", type=int, default=10, help="save the weights every N games")
-    parser.add_argument("--max-turns", type=int, default=300, help="unit turns before a game is stopped")
     parser.add_argument("--log", type=Path, default=Path("train_ai_bot.log"), help="log file, overwritten at the start")
     parser.add_argument("--csv", default="train_ai_bot.csv",
                         help='epoch statistics, one row per epoch, for tools/train_monitor.py ("" = none)')
@@ -548,7 +558,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(str(error))
     train(args.games, args.opponent_weights, args.load,
           args.out or (C.AI_ADVENTURE_WEIGHTS_FILE if args.adventure else C.AI_WEIGHTS_FILE), args.seed,
-          args.save_every, args.max_turns, args.log, epochs=args.epochs,
+          args.save_every, log_file=args.log, epochs=args.epochs,
           csv_file=Path(args.csv) if args.csv else None, bgn_file=Path(args.bgn) if args.bgn else None,
           challenger_weights=Path(args.challenger) if args.challenger else None, maps=maps)
 

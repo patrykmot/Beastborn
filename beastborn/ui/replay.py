@@ -25,6 +25,7 @@ class Replay:
         self.interaction: Interaction
         self.error: str | None = None  # why the last entry could not be played (the record does not fit the game)
         self._outcome: tuple[bool, int | None] | None = None
+        self._timed_out: bool = False  # the recorded game ended because its turns ran out (set by ``outcome``)
         self._restart()
 
     def _restart(self) -> None:
@@ -104,13 +105,17 @@ class Replay:
             try:
                 end: GameView = replay(self.record, self._engine).view()
                 self._outcome = end.phase is Phase.GAME_OVER, end.winner
+                self._timed_out = end.timed_out
             except BgnError:
                 self._outcome = False, None
         return self._outcome
 
     def result_text(self) -> str:
-        """E.g. "Learner wins", "No winner", "Stopped after 300 commands: no winner"."""
+        """E.g. "Learner wins", "No winner", "Time ran out after 200 unit turns: no winner",
+        "Stopped after 300 commands: no winner"."""
         ended, winner = self.outcome()
         if not ended:
             return f"Stopped after {self.length} commands: no winner"
+        if self._timed_out:
+            return f"Time ran out after {self.record.max_turns} unit turns: no winner"
         return "No winner" if winner is None else f"{self.record.player_names[winner]} wins"

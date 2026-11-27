@@ -17,7 +17,8 @@ also by Top-K Sampling): a saved older copy shows whether training still helps.
 The bot plays P1 in even games and P2 in odd ones. The maps start at ``--map-seed`` (BENCHMARK_MAP_SEED). The same
 arguments always give the same games.
 
-Compare the win rate (and the stopped rate) between runs; the self-play numbers of the training log cannot show
+Every game has the turn limit of a game against the bot (MAX_GAME_TURNS): when it runs out, both Bosses fall and
+the game counts as "stopped" (nobody won). Compare the win rate (and the stopped rate) between runs; the self-play numbers of the training log cannot show
 progress, because there the opponent gets better at the same speed.
 
 Every run appends its arguments and its ``Result:`` line to ``--log`` (default eval_ai_bot.log), so runs can be
@@ -72,7 +73,7 @@ class Evaluation:
     wins: int = 0
     losses: int = 0
     draws: int = 0
-    stopped: int = 0  # games stopped at --max-turns
+    stopped: int = 0  # games whose time ran out (MAX_GAME_TURNS): both Bosses fell, nobody won
     results: list[str] = field(default_factory=list)  # per game: win, loss, draw or stopped
     turns: list[int] = field(default_factory=list)
     scores: list[int] = field(default_factory=list)  # the bot's final score difference
@@ -87,7 +88,7 @@ class Evaluation:
 def evaluate(
     games: int = C.BENCHMARK_GAMES, weights: Path = C.AI_WEIGHTS_FILE, opponent: str = C.BENCHMARK_OPPONENT,
     opponent_weights: Path | None = C.BENCHMARK_OPPONENT_WEIGHTS, map_seed: int = C.BENCHMARK_MAP_SEED,
-    max_turns: int = C.BENCHMARK_MAX_TURNS, seed: int = C.BENCHMARK_SEED, bgn_file: Path | None = None,
+    seed: int = C.BENCHMARK_SEED, bgn_file: Path | None = None,
 ) -> Evaluation:
     """Play ``games`` games of the bot (``weights``) against ``opponent`` on maps ``map_seed``, ``map_seed + 1``...
 
@@ -108,7 +109,7 @@ def evaluate(
                                      rng=random.Random(rng.random()))
     log.info("Evaluation: %s vs %s, %d games on maps %d-%d, max %d unit turns",
              weights, opponent_weights if other is not None else "random", games, map_seed, map_seed + games - 1,
-             max_turns)
+             C.MAX_GAME_TURNS)
     result = Evaluation(started=time.strftime("%Y-%m-%d %H:%M:%S"))
     everything = AllFindActionStrategy()
     started: float = time.perf_counter()
@@ -116,11 +117,13 @@ def evaluate(
     for index in range(games):
         seat: int = index % 2
         names: list[str] = [BOT_NAME, opponent_name] if seat == 0 else [opponent_name, BOT_NAME]
-        gsm: GameStateMachine = new_game(seed=map_seed + index, player_names=names)
+        gsm: GameStateMachine = new_game(seed=map_seed + index, player_names=names, max_turns=C.MAX_GAME_TURNS)
         recorder: GameRecorder | None = GameRecorder(gsm) if bgn_file is not None else None
         turns: int = 0
-        while gsm.phase is Phase.AWAITING_COMMAND and turns < max_turns:
+        last_score: int = 0  # the bot's score difference before the last unit turn (a time-out wipes the board)
+        while gsm.phase is Phase.AWAITING_COMMAND:  # the turn limit always ends the game
             turns += 1
+            last_score = score_difference(gsm, seat)
             action: Command
             if gsm.active_player == seat:
                 action = bot.choose(bot.rank(gsm), 0).action
@@ -133,7 +136,7 @@ def evaluate(
         if recorder is not None and bgn_file is not None:
             _append_bgn(bgn_file, recorder)
         outcome: str
-        if gsm.phase is not Phase.GAME_OVER:
+        if gsm.view().timed_out:
             outcome = "stopped"
             result.stopped += 1
         elif gsm.view().winner is None:
@@ -145,7 +148,7 @@ def evaluate(
         else:
             outcome = "loss"
             result.losses += 1
-        final: int = score_difference(gsm, seat)
+        final: int = last_score if gsm.view().timed_out else score_difference(gsm, seat)
         result.games += 1
         result.results.append(outcome)
         result.turns.append(turns)
@@ -213,8 +216,6 @@ def main(argv: list[str] | None = None) -> None:
                         help="weights of the 'ai' opponent (e.g. an older copy)")
     parser.add_argument("--map-seed", type=int, default=C.BENCHMARK_MAP_SEED,
                         help="seed of the first map (game i uses map-seed + i)")
-    parser.add_argument("--max-turns", type=int, default=C.BENCHMARK_MAX_TURNS,
-                        help="unit turns before a game is stopped")
     parser.add_argument("--seed", type=int, default=C.BENCHMARK_SEED,
                         help="seed of the random choices (random opponent, ties)")
     parser.add_argument("--log", type=Path, default=Path("eval_ai_bot.log"),
@@ -230,8 +231,7 @@ def main(argv: list[str] | None = None) -> None:
     handler.addFilter(lambda record: record.getMessage().startswith(("Arguments:", "Result:")))
     log.addHandler(handler)
     log.info("Arguments: %s", " ".join(f"--{name.replace('_', '-')} {value}" for name, value in vars(args).items()))
-    result = evaluate(args.games, args.weights, args.opponent, args.opponent_weights, args.map_seed, args.max_turns,
-                      args.seed, bgn_file=Path(args.bgn) if args.bgn else None)
+    result = evaluate(args.games, args.weights, args.opponent, args.opponent_weights, args.map_seed, args.seed, bgn_file=Path(args.bgn) if args.bgn else None)
     if args.csv:
         opponent: str = args.opponent if args.opponent == "random" else weights_name(args.opponent_weights)
         append_csv(Path(args.csv), result, args.run, args.epoch, args.weights, opponent)

@@ -32,8 +32,12 @@
         * `- AI_STEP_COST` every turn (waiting costs a little)
         * `+ AI_PROGRESS_REWARD * how much closer my unit got to the enemy Boss`
         * last move of a finished game: `+ AI_WIN_REWARD` for a win, `- AI_WIN_REWARD` for a loss
-        * a stopped game (`--max-turns`) has no last move: it did not really end
-    * `following` -> `self.predict(next board)` -> `AfterstateNet(board)`
+        * the time ran out (`MAX_GAME_TURNS`, both Bosses fall, "stopped" in the logs): `AI_TIMEOUT_REWARD`
+          (= `-AI_WIN_REWARD / 2`, half a loss) and no score change (the time-out takes both armies off the board)
+        * the network reads the turns left (`time_left`: turns not over yet / `MAX_GAME_TURNS`; one number, not a
+          plane: it joins the flattened head at the hidden layer, `AI_TIME_INPUTS`), so it can learn that a quiet
+          move early on is fine and the same move near the end is not.
+    * `following` -> `self.predict(next board, next time left)` -> `AfterstateNet(board, time left)`
     * `gamma` (0.95): a reward 1 turn later is worth 95%, 10 turns later ~60%.
     * So: **net(this board) should be = what I get now + (a bit less than) what I get later.**
   * Learning - `train_step`:

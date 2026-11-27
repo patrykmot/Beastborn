@@ -96,7 +96,11 @@ def describe(event: ev.GameEvent, before: GameView, after: GameView) -> Text | N
         return t("log.died", unit=owned_name(event.owner, key, event.name))
     if isinstance(event, ev.PlayerEliminated):
         return t("log.eliminated", player=player_label(after, event.player))
+    if isinstance(event, ev.TimeRanOut):
+        return t("log.time_out", turns=event.turns)
     if isinstance(event, ev.GameOver):
+        if after.timed_out:
+            return t("log.time_out_end")
         if event.winner is None:
             return t("log.no_winner")
         return t("log.wins", player=player_label(after, event.winner))

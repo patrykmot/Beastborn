@@ -172,8 +172,12 @@ class BotPlayerController(PlayerController):
         return gsm.score(me) - gsm.score(opponent(me))
 
     def _terminal_value(self, gsm: GameStateMachine, me: int, depth: int) -> int:
-        """A won game is worth more the sooner it comes (a lost one costs more the sooner it comes)."""
-        winner: int | None = gsm.view().winner
+        """A won game is worth more the sooner it comes (a lost one costs more the sooner it comes). Running out of
+        time (every Boss falls) is half a lost game for everyone, as in AI training (AI_TIMEOUT_REWARD)."""
+        view: GameView = gsm.view()
+        if view.timed_out:
+            return -C.BOT_WIN_SCORE // 2 - depth
+        winner: int | None = view.winner
         if winner is None:
             return self.evaluate(gsm, me)
         return C.BOT_WIN_SCORE + depth if winner == me else -C.BOT_WIN_SCORE - depth

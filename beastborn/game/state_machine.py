@@ -11,6 +11,11 @@ cannot move or attack right now is put off until no unit that can act is left th
 In its turn a unit regenerates, its status effects tick, then it moves and attacks until it cannot do anything
 more (the GSM ends its turn) or ``EndTurnCommand`` ends it. When every unit has had its turn, the next round starts.
 
+The sands of time: a game with a turn limit (``GameState.max_turns``, constant.MAX_GAME_TURNS in every game against
+the bot) gives at most that many unit turns. When the last one is over, every Boss falls with its army
+(``TimeRanOut``): every player is eliminated and nobody wins (``GameState.timed_out``). Units skipped because they
+cannot act do not use up a turn.
+
 ``rollback`` undoes the last command exactly. Which whole turns the active unit can play is found by a
 ``FindActionStrategy`` (beastborn/control/find_action_strategy.py) with the queries in "possible actions" below:
 ``reachable_tiles``, ``attack_commands``, ``turn_situation``, ``turn_over`` and ``version``.
@@ -118,7 +123,7 @@ class GameStateMachine:
         )
         players: tuple[PlayerView, ...] = tuple(PlayerView(p.index, p.name, p.eliminated) for p in s.players)
         return GameView(s.board, units, players, s.active_player, s.active_unit, s.round, s.phase, s.winner, s.seed,
-                        s.map_name, s.map_key)
+                        s.map_name, s.map_key, s.turns, s.max_turns, s.timed_out)
 
     def unit_position(self, unit_id: int) -> Position | None:
         """The tile a unit stands on (None if it is not on the board)."""
@@ -410,11 +415,14 @@ class GameStateMachine:
 
         A unit that dies at its turn start or cannot act is skipped. If a whole cycle of units cannot act,
         the next one still gets its turn (its player can only end it), so the game never loops forever.
+        When the game's turn limit is used up, the time runs out instead (``_time_out``).
         """
         s: GameState = self._state
         events: list[ev.GameEvent] = []
         skipped: int = 0
         while True:
+            if s.max_turns is not None and s.turns >= s.max_turns:
+                return [*events, *self._time_out()]
             if not s.units:  # only possible without Bosses (e.g. the balance report): nobody is left to play
                 s.phase, s.winner = Phase.GAME_OVER, None
                 return [*events, ev.GameOver(None)]
@@ -431,6 +439,7 @@ class GameStateMachine:
                 continue
             if self._can_act(unit, unit.energy) or skipped >= len(s.units):
                 s.phase = Phase.AWAITING_COMMAND
+                s.turns += 1
                 return events
             events.append(ev.TurnEnded(unit.owner, unit.id, idle=True))
             skipped += 1
@@ -498,6 +507,19 @@ class GameStateMachine:
             events += self._kill(unit)
         return events
 
+
+    def _time_out(self) -> list[ev.GameEvent]:
+        """The sand has run out: every player still in the game loses its Boss and with it its army. No winner."""
+        s: GameState = self._state
+        events: list[ev.GameEvent] = [ev.TimeRanOut(s.turns)]
+        for player in s.alive_players():
+            army: list[UnitState] = sorted(s.units_of(player.index), key=lambda u: not u.is_boss)  # the Boss first
+            events += [self._remove(unit) for unit in army]
+            player.eliminated = True
+            events.append(ev.PlayerEliminated(player.index))
+        s.phase, s.winner, s.timed_out = Phase.GAME_OVER, None, True
+        events.append(ev.GameOver(None))
+        return events
 
     def _kill(self, unit: UnitState) -> list[ev.GameEvent]:
         s: GameState = self._state

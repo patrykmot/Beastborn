@@ -66,6 +66,11 @@ def render(game_id: str, ui: Interaction) -> JSON:
         "active_player": view.active_player,
         "active_unit": ui.active_unit.id if ui.active_unit is not None else None,  # the unit whose turn it is
         "winner": view.winner,
+        # the sands of time (games against the bot): unit turns given so far, the limit (None = no limit), the turns
+        # not over yet (the running one too) and whether they ran out (every Boss fell, nobody won)
+        "time": None if view.max_turns is None else {
+            "turns": view.turns, "max_turns": view.max_turns, "left": view.turns_left, "out": view.timed_out,
+        },
         "human_turn": ui.human_turn,
         "watching": ui.watching,  # WatchState: a bot plays, the browser blocks input and asks for bot steps
         "score": ui.score,  # of the active player

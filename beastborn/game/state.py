@@ -49,6 +49,11 @@ class GameState:
     attacks_this_turn: int = 0  # attacks made by the active unit in its current turn
     actions_this_turn: int = 0  # moves and attacks made by the active unit in its current turn
     fallen: list[UnitState] = field(default_factory=list)  # units removed from the board (killed, or their Boss died)
+    # The sands of time (constant.MAX_GAME_TURNS): None = no limit (humans only). ``turns`` counts the unit turns
+    # given so far (the running one too); when ``max_turns`` of them are over, every Boss falls (``timed_out``).
+    max_turns: int | None = None
+    turns: int = 0
+    timed_out: bool = False
 
     def unit_at(self, pos: Position) -> UnitState | None:
         for unit in self.units.values():

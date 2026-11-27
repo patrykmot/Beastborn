@@ -55,6 +55,7 @@ class GameRecorder(GameListener):
             seed=view.seed if view.map_key is None else None,
             map_key=view.map_key,
             player_names=tuple(player.name for player in view.players),
+            max_turns=view.max_turns,
             entries=tuple(BgnEntry.from_command(command, origin, events) for command, events, origin in self._played),
         )
 

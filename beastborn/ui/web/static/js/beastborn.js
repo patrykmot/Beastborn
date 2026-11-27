@@ -845,7 +845,91 @@ $(function () {
         esc(p.eliminated ? T("ui.player.out", { player: playerName(p) }) : TN("ui.player.units", p.units, { player: playerName(p) })),
       p.eliminated ? "eliminated" : ""
     )).join(""));
+    Sands.render();
   }
+
+  // ------------------------------------------------------------------ the sands of time (games against the bot)
+  /* A game against the bot lasts at most MAX_GAME_TURNS unit turns (state.time); a game of humans has no limit
+   * (state.time is null). A small pixel hourglass and a wooden bar show the turns left: gold, amber when a quarter is
+   * left, ember red (and a slow glow) near the end. When the sand runs out every Boss falls: the "Time's up" ending. */
+  const Sands = (() => {
+    // 11 x 13 pixels: T / D = the wooden caps, P = the posts, # = glass, o / u = top / bottom bulb, n = the neck
+    const GLASS = [
+      ".TTTTTTTTT.",
+      "TDDDDDDDDDT",
+      ".P#ooooo#P.",
+      ".P#ooooo#P.",
+      ".P.#ooo#.P.",
+      ".P..#o#..P.",
+      ".P..#n#..P.",
+      ".P..#u#..P.",
+      ".P.#uuu#.P.",
+      ".P#uuuuu#P.",
+      ".P#uuuuu#P.",
+      "TDDDDDDDDDT",
+      ".TTTTTTTTT.",
+    ];
+    const INK = { T: "#c08a4a", D: "#6e4524", P: "#8a5a2e", "#": "rgb(176 210 228 / 0.8)" };
+    const LOW = 0.25;       // amber from a quarter of the time left
+    const CRITICAL = 0.08;  // ember red for the last 8% (16 of 200 unit turns: about two rounds)
+    const cells = (kind) => {
+      const found = [];
+      GLASS.forEach((row, y) => [...row].forEach((c, x) => { if (c === kind) found.push([x, y]); }));
+      return found;
+    };
+    // Sand lies at the bottom of each bulb. The top one drains from its middle (a funnel), the bottom one piles up
+    // from its middle (a mound), so both are filled bottom row first; in a half-filled row: sides / middle first.
+    const middle = (GLASS[0].length - 1) / 2;
+    const TOP = cells("o").sort((a, b) => b[1] - a[1] || Math.abs(b[0] - middle) - Math.abs(a[0] - middle));
+    const BOTTOM = cells("u").sort((a, b) => b[1] - a[1] || Math.abs(a[0] - middle) - Math.abs(b[0] - middle));
+    const NECK = cells("n");
+
+    /** The hourglass as an SVG: ``fraction`` of the sand still on top; ``running`` = a grain falls through. */
+    function svg(fraction, running, scale = 2) {
+      const top = Math.round(Math.max(0, Math.min(1, fraction)) * TOP.length);
+      const sand = new Set([...TOP.slice(0, top), ...BOTTOM.slice(0, BOTTOM.length - top)].map(([x, y]) => key(x, y)));
+      const rects = [];
+      GLASS.forEach((row, y) => [...row].forEach((c, x) => {
+        let fill = INK[c];
+        let cls = "";
+        if (c === "o" || c === "u") fill = sand.has(key(x, y)) ? "var(--sand)" : "var(--glass-empty)";
+        if (c === "n") [fill, cls] = running ? ["var(--sand)", "grain"] : ["var(--glass-empty)", ""];
+        if (fill) rects.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="${fill}"${cls ? ` class="${cls}"` : ""}/>`);
+      }));
+      // the grain under the neck, when the bottom bulb is not full up to it yet
+      if (running && NECK.length && !sand.has(key(NECK[0][0], NECK[0][1] + 1))) {
+        rects.push(`<rect x="${NECK[0][0]}" y="${NECK[0][1] + 1}" width="1" height="1" fill="var(--sand)" class="grain late"/>`);
+      }
+      const [w, h] = [GLASS[0].length, GLASS.length];
+      return `<svg viewBox="0 0 ${w} ${h}" width="${w * scale}" height="${h * scale}" shape-rendering="crispEdges" ` +
+        `aria-hidden="true">${rects.join("")}</svg>`;
+    }
+
+    let shownLeft = null;  // the count shown last: a change gives the number a little bump
+
+    function render() {
+      const time = state && state.time;
+      const $sands = $("#sands");
+      if (!time) { $sands.addClass("d-none"); shownLeft = null; return; }
+      const fraction = time.max_turns ? time.left / time.max_turns : 0;
+      const level = time.out ? "out" : fraction <= CRITICAL ? "critical" : fraction <= LOW ? "low" : "full";
+      const running = !time.out && state.phase !== "game_over";
+      const title = time.out ? T("ui.time.out") : T("ui.time.title", { left: time.left, max: time.max_turns });
+      $sands.removeClass("d-none full low critical out").addClass(level).attr({ title, "aria-label": title });
+      $sands.find(".sands-glass").html(svg(fraction, running));
+      $sands.find(".sands-fill").css("width", `${(100 * fraction).toFixed(1)}%`);
+      const $count = $sands.find(".sands-count");
+      $count.html(`${time.left}<small>/${time.max_turns}</small>`);
+      if (shownLeft !== null && shownLeft !== time.left && !REDUCED_MOTION) {
+        $count.removeClass("tick");
+        void $count[0].offsetWidth;  // play the bump again
+        $count.addClass("tick");
+      }
+      shownLeft = time.left;
+    }
+
+    return { svg, render };
+  })();
 
   function watchBadge() {
     if (!state.watching) return "";
@@ -1241,11 +1325,14 @@ $(function () {
     ENDING_PICTURES.forEach((url) => { new Image().src = url; });
   }
 
-  /** Full screen: win = epic (flash, zoom, golden rays and sparks), lost = dramatic (out of black, shake, ash). */
-  function showEnding(kind) {
+  /** Full screen: win = epic (flash, zoom, golden rays and sparks), lost = dramatic (out of black, shake, ash).
+   *  ``timeOut``: lost because the sand ran out: an empty hourglass over the title, and golden sand falls, not ash. */
+  function showEnding(kind, timeOut = false) {
     const $ending = $("#ending");
-    $("#ending-title").text(T(`ui.end.${kind}_title`));
-    $("#ending-sub").text(T(`ui.end.${kind}_text`));
+    const text = timeOut ? "time" : kind;
+    $("#ending-title").text(T(`ui.end.${text}_title`));
+    $("#ending-sub").text(T(`ui.end.${text}_text`));
+    $("#ending-hourglass").html(timeOut ? Sands.svg(0, false, 8) : "");
     $("#ending-rounds").text(TN("ui.over.rounds", state.round));
     const $fx = $ending.find(".ending-fx").empty();
     const count = kind === "win" ? 46 : 60;
@@ -1257,10 +1344,10 @@ $(function () {
         `--delay:${(kind === "win" ? 1 : 2) + Math.random() * 6}s`,
         `--drift:${Math.round((Math.random() - 0.5) * 120)}px`,
       ].join(";");
-      const cls = kind === "win" ? "spark" : `ash${Math.random() < 0.25 ? " ember" : ""}`;
+      const cls = kind === "win" ? "spark" : timeOut ? "ash sand" : `ash${Math.random() < 0.25 ? " ember" : ""}`;
       $fx.append(`<span class="${cls}" style="${style}"></span>`);
     }
-    $ending.removeClass("d-none win lost play").addClass(kind);
+    $ending.removeClass("d-none win lost time play").addClass(kind).toggleClass("time", timeOut);
     void $ending[0].offsetWidth;  // start the animations from the beginning
     $ending.addClass("play");
     endingShown = true;
@@ -1271,19 +1358,21 @@ $(function () {
   function hideEnding() {
     if (!endingShown) return;
     endingShown = false;
-    $("#ending").addClass("d-none").removeClass("play win lost").find(".ending-fx").empty();
+    $("#ending").addClass("d-none").removeClass("play win lost time").find(".ending-fx").empty();
   }
 
   function showGameOver() {
     const winner = state.winner;
     const bot = state.players.find((p) => p.bot);
-    if (bot && winner !== null) {  // against the bot: the big ending instead of the small window
-      const kind = winner === bot.index ? "lost" : "win";
+    const timeOut = Boolean(state.time && state.time.out);  // the sand ran out: every Boss fell, you have lost
+    if (bot && (winner !== null || timeOut)) {  // against the bot: the big ending instead of the small window
+      const kind = timeOut || winner === bot.index ? "lost" : "win";
       const gen = generation;
-      setTimeout(() => { if (gen === generation && state) showEnding(kind); }, 600);  // a look at the last move first
+      setTimeout(() => { if (gen === generation && state) showEnding(kind, timeOut); }, 600);  // a look at the last move first
       return;
     }
-    $("#winner-text").text(winner === null ? T("ui.over.draw") : T("ui.over.wins", { player: playerName(state.players[winner]) }));
+    $("#winner-text").text(timeOut ? T("ui.end.time_title")
+      : winner === null ? T("ui.over.draw") : T("ui.over.wins", { player: playerName(state.players[winner]) }));
     const $sprite = $("#winner-sprite").toggleClass("d-none", winner === null).removeClass("px-ready");
     if (winner !== null) {
       const boss = bossLook(winner);

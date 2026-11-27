@@ -80,11 +80,18 @@ class TurnEnded:
 
 
 @dataclass(frozen=True)
+class TimeRanOut:
+    """The game's ``turns`` (its turn limit, constant.MAX_GAME_TURNS) are over: every Boss falls, nobody wins."""
+
+    turns: int
+
+
+@dataclass(frozen=True)
 class GameOver:
     winner: int | None
 
 
 GameEvent = (
     RoundStarted | TurnStarted | EnergyRegenerated | EffectTicked | UnitMoved | UnitAttacked
-    | UnitDied | PlayerEliminated | TurnEnded | GameOver
+    | UnitDied | PlayerEliminated | TurnEnded | TimeRanOut | GameOver
 )

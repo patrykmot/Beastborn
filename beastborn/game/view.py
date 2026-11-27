@@ -53,6 +53,18 @@ class GameView:
     seed: int | None
     map_name: str | None = None  # label key of a hand-made map's name; None = random (seed) or custom map
     map_key: str | None = None  # that map's key in maps.json
+    turns: int = 0  # unit turns given so far (the running one too)
+    max_turns: int | None = None  # the game's turn limit (constant.MAX_GAME_TURNS); None = no limit
+    timed_out: bool = False  # the turns ran out: every Boss fell, nobody won
+
+    @property
+    def turns_left(self) -> int | None:
+        """Unit turns not over yet, the running one too: ``max_turns`` at the first turn, 1 in the last one, 0 when
+        the time has run out (or the game is over). None = no limit."""
+        if self.max_turns is None:
+            return None
+        running: int = 1 if self.phase is Phase.AWAITING_COMMAND else 0
+        return max(0, self.max_turns - self.turns + running)
 
     def unit(self, unit_id: int) -> UnitView | None:
         return next((u for u in self.units if u.id == unit_id), None)

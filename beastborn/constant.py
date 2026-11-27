@@ -57,6 +57,11 @@ MAX_ATTACKS_PER_TURN: Final[int | None] = None  # None = limited only by energy 
 # An attack on an enemy out of range first moves the attacker to a tile it can hit from, if its energy pays for
 # the move and the attack. The tile: cheapest move, then most damage, then best own DEF there, then top-left first.
 AUTO_MOVE_TO_ATTACK: Final[bool] = True
+# The sands of time: a game against the bot (or a bot against a bot: training, benchmarks) lasts at most this many unit
+# turns. When they run out, every Boss on the board falls: nobody wins, and the human facing the bot has lost. A game
+# of humans only has no limit. The AI reads the turns left (AI_TIME_INPUTS) and is punished for running out of them
+# (AI_TIMEOUT_REWARD), so it learns to finish the fight in time.
+MAX_GAME_TURNS: Final[int] = 200
 # Speed only (never changes the rules): pathfinding results a Game State Machine keeps; the cache is emptied when full.
 REACHABLE_CACHE_SIZE: Final[int] = 4096
 
@@ -161,6 +166,9 @@ CH_ENEMY_HP: Final[int] = CH_MY_HP + CH_ENEMY_OFFSET  # 13
 CH_ENEMY_ENERGY: Final[int] = CH_MY_ENERGY + CH_ENEMY_OFFSET  # 14
 CH_ENEMY_VENOM: Final[int] = CH_MY_VENOM + CH_ENEMY_OFFSET  # 15
 AI_CHANNELS: Final[int] = CH_ENEMY_VENOM + 1  # 16: terrain (2) + my planes (7) + enemy planes (7)
+# Time is not a plane: one number, unit turns not over yet / the game's turn limit (1.0 = all the time, 0.0 = the sand
+# has run out; 1.0 in a game without a limit), joins the flattened board features at the hidden layer.
+AI_TIME_INPUTS: Final[int] = 1
 # Unit key -> my identity plane (the enemy's = + CH_ENEMY_OFFSET). A Boss (``is_boss``) always uses CH_MY_BOSS.
 AI_UNIT_CHANNELS: Final[Mapping[str, int]] = MappingProxyType({
     UNIT_BIG_RAT: CH_MY_RAT, UNIT_PEASANT: CH_MY_PEASANT, UNIT_ARCHER: CH_MY_ARCHER, UNIT_BOSS: CH_MY_BOSS,
@@ -173,12 +181,14 @@ AI_BLOCKS: Final[int] = 3  # residual blocks
 AI_LEAKY_SLOPE: Final[float] = 0.01
 AI_SCORE_SCALE: Final[int] = 100  # value of an afterstate = score difference / AI_SCORE_SCALE + network
 AI_WIN_REWARD: Final[float] = 5.0  # training reward for a won game (minus this for a lost one)
+# training: the learner's Boss fell because MAX_GAME_TURNS ran out: half a lost game, so it rushes to end the fight
+AI_TIMEOUT_REWARD: Final[float] = -AI_WIN_REWARD / 2
 AI_GAMMA: Final[float] = 0.98  # discount of the next afterstate's value (low = only rewards a few turns away count)
 AI_EPSILON: Final[float] = 0.05
 # training: Top-K temperature in two Cosine Annealing steps (tools/train_ai_bot.py, ``cosine_annealing_temperature``):
 # 1. per game: the game's max temperature, from AI_TEMPERATURE_MAX down to AI_TEMPERATURE_MIN over a cycle of
 #    AI_TEMPERATURE_CYCLE_EPOCHS epochs, then a warm restart; 2. inside the game: from that max down to 0 over
-#    --max-turns unit turns. Values differ by ~0.04-0.07 between the best 3 moves: 0.5 = nearly uniform, 0.01 = greedy.
+#    MAX_GAME_TURNS unit turns. Values differ by ~0.04-0.07 between the best 3 moves: 0.5 = nearly uniform, 0.01 = greedy.
 AI_TEMPERATURE_MIN: Final[float] = 0.000001  # least randomness, reached at the end of a cycle
 AI_TEMPERATURE_MAX: Final[float] = 1.0  # most randomness, at the start of every cycle (after each warm restart)
 AI_TEMPERATURE_CYCLE_EPOCHS: Final[int] = 200  # epochs in one cycle: 1 = full cycle every epoch, 10 = one over 10
@@ -217,7 +227,6 @@ BENCHMARK_OPPONENT_WEIGHTS: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safeten
 # tools/train_monitor.py: the AI its benchmarks are played against (always "ai", shown in the Benchmarks panel)
 TRAIN_MONITOR_BENCHMARK_AI: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safetensors.good4.20261115"
 BENCHMARK_MAP_SEED: Final[int] = 1  # seed of the first map (game i uses BENCHMARK_MAP_SEED + i)
-BENCHMARK_MAX_TURNS: Final[int] = 200  # unit turns before a game is stopped
 BENCHMARK_SEED: Final[int] = 1  # seed of the random choices (Top-K sampling, random opponent, ties)
 
 # ====================================================================== ui

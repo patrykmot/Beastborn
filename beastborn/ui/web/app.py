@@ -85,6 +85,11 @@ def player_names(bots: list[int]) -> list[str]:
     ]
 
 
+def max_turns(bots: list[int]) -> int | None:
+    """The sands of time: a game against the bot lasts at most MAX_GAME_TURNS unit turns; humans only: no limit."""
+    return C.MAX_GAME_TURNS if bots else None
+
+
 def default_bot(rng: random.Random) -> PlayerController:
     return BotPlayerController(rng=rng)
 
@@ -153,9 +158,9 @@ def create_app(
             game_map: GameMap | None = find_map(maps(), body.map)
             if game_map is None:
                 abort(422, description=f"Unknown map '{body.map}'")
-            gsm = map_game(game_map, player_names=player_names(body.bots))
+            gsm = map_game(game_map, player_names=player_names(body.bots), max_turns=max_turns(body.bots))
         else:
-            gsm = new_game(seed=body.seed, player_names=player_names(body.bots))
+            gsm = new_game(seed=body.seed, player_names=player_names(body.bots), max_turns=max_turns(body.bots))
         seed: int | None = gsm.view().seed  # new_game() picks one when the request has none; a map game has none
         controllers: dict[int, PlayerController] = {seat: bot_factory(random.Random(seed)) for seat in body.bots}
         try:

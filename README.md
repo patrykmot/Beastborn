@@ -81,6 +81,9 @@ variable. The AI tests need it too; the rest of the game does not. Details: `doc
 ## Rules in short
 
 - **Win:** kill every enemy Boss. If your Boss dies, your whole army leaves the battlefield.
+- **The sands of time (against the bot):** a game against the bot lasts at most `MAX_GAME_TURNS` (200) unit turns;
+  the hourglass next to the round shows how many are left. When the sand runs out, every Boss falls: nobody wins, and
+  you have lost. Player vs Player has no limit.
 - **Round and turns:** in every round each unit gets one turn. The game picks the unit, players cannot choose:
   players take turns in order (Player 1, Player 2, ..., Player 1, ...), each player's units go in a fixed order,
   and a unit that cannot move or attack right now is put off to the end of the round. Every round starts with Player 1.

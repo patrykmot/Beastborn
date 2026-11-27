@@ -339,7 +339,7 @@ def test_training_records_every_game(tmp_path):
 
     bgn = tmp_path / "train.bgn"
     bgn.write_text("old games\n", encoding="utf-8")
-    train(games=2, max_turns=8, out=tmp_path / "ai.safetensors", log_file=None, seed=5, epochs=1, bgn_file=bgn,
+    train(games=2, max_game_turns=8, out=tmp_path / "ai.safetensors", log_file=None, seed=5, epochs=1, bgn_file=bgn,
           challenger_weights=None)
     records = read_bgn(bgn)  # the old content is gone
     assert [r.player_names for r in records] == [(LEARNER_NAME, OPPONENT_NAME), (OPPONENT_NAME, LEARNER_NAME)]
@@ -347,7 +347,7 @@ def test_training_records_every_game(tmp_path):
     assert records[0].game_id <= records[1].game_id
     for record in records:
         assert len(replay(record).command_log) == 8
-    train(games=1, max_turns=4, out=tmp_path / "ai.safetensors", log_file=None, seed=5, epochs=1, bgn_file=bgn,
+    train(games=1, max_game_turns=4, out=tmp_path / "ai.safetensors", log_file=None, seed=5, epochs=1, bgn_file=bgn,
           challenger_weights=None)
     assert len(read_bgn(bgn)) == 1  # a new run starts a new file
 
@@ -359,7 +359,7 @@ def test_training_plays_every_second_game_against_the_challenger(tmp_path):
 
     challenger = AIFindActionStrategy().save(tmp_path / "challenger.safetensors")
     bgn, log_file = tmp_path / "train.bgn", tmp_path / "train.log"
-    summary = train(games=3, epochs=2, max_turns=4, out=tmp_path / "ai.safetensors", log_file=log_file, seed=5,
+    summary = train(games=3, epochs=2, max_game_turns=4, out=tmp_path / "ai.safetensors", log_file=log_file, seed=5,
                     bgn_file=bgn, challenger_weights=challenger)
     assert summary.games == 6
     # opponent, challenger, opponent...; the learner is P1 against both, then P2 against both
@@ -431,7 +431,7 @@ def test_monitor_games_tab(tmp_path):
 def test_a_game_on_a_hand_made_map_is_recorded_with_its_key_and_replays():
     from beastborn.game import load_maps, map_game
 
-    game_map = load_maps()[2]
+    game_map = load_maps()[-1]  # any hand-made map: the last one
     gsm = map_game(game_map, player_names=["Learner", "Opponent"])
     recorder = GameRecorder(gsm, game_id=1_700_000_000_000)
     play_random_game(gsm, 7)

@@ -577,6 +577,67 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
 .card-header .text-normal { font-family: var(--bs-body-font-family); text-transform: none; letter-spacing: 0; }
 .sprite.face-left { transform: scaleX(-1); }
 
+/* ------------------------------------------------------------------ the sands of time (games against the bot)
+   A pixel hourglass, a wooden bar with the sand that is left and the count: calm gold, amber in the last quarter,
+   ember red with a slow glow at the very end, grey when it has run out. Colours: --sand (the bar and the glass). */
+.sands {
+  --sand: #d9b56b;       /* sand, not the gold of Player 1 */
+  --sand-dark: #9a7638;
+  --glass-empty: rgb(150 190 215 / 0.14);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  cursor: help;
+}
+.sands.low { --sand: #e0963f; --sand-dark: #9a5a1c; }
+.sands.critical { --sand: #e2523a; --sand-dark: #8c2516; }
+.sands.out { --sand: #8d8478; --sand-dark: #5a544c; }
+.sands-glass { display: inline-flex; flex: none; filter: drop-shadow(0 1px 0 var(--ink)); }
+.sands-glass svg { display: block; image-rendering: pixelated; }
+.sands-glass .grain { animation: sand-grain 0.9s steps(2, jump-none) infinite; }
+.sands-glass .grain.late { animation-delay: 0.45s; }
+@keyframes sand-grain { from { opacity: 1; } to { opacity: 0.15; } }
+.sands.critical .sands-glass { animation: sand-glow 2.4s ease-in-out infinite; }
+@keyframes sand-glow {
+  0%, 100% { filter: drop-shadow(0 1px 0 var(--ink)); }
+  50% { filter: drop-shadow(0 1px 0 var(--ink)) drop-shadow(0 0 5px rgb(255 90 50 / 0.75)); }
+}
+/* a wooden frame (light top edge, dark bottom edge) with stepped grains of sand inside */
+.sands-track {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  background: #1a1410;
+  box-shadow: 0 0 0 2px #6e4524, 0 -2px 0 2px #8a5a2e, 0 2px 0 2px #4a2e17, 0 0 0 4px var(--ink);
+  margin: 0 4px;
+}
+.sands-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 6px, rgb(0 0 0 / 0.16) 6px 8px),
+    linear-gradient(var(--sand) 0 60%, var(--sand-dark) 60% 100%);
+  transition: width 0.6s steps(6, end), background-color 0.6s;
+}
+.sands-count {
+  flex: none;
+  min-width: 4.6em;
+  text-align: right;
+  font: 700 0.95rem/1 var(--num-font);
+  color: var(--sand);
+  text-shadow: 0 1px 0 var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.sands-count small { margin-left: 1px; font-size: 0.7em; font-weight: 400; color: var(--bs-secondary-color); }
+.sands-count.tick { animation: sand-tick 0.35s ease-out; }
+@keyframes sand-tick { 40% { transform: translateY(-2px); } }
+.sands.out .sands-count { text-decoration: line-through; }
+@media (prefers-reduced-motion: reduce) {
+  .sands-glass .grain, .sands.critical .sands-glass, .sands-count.tick { animation: none !important; }
+  .sands-fill { transition: none; }
+}
+
 /* ------------------------------------------------------------------ the end of a game against the bot
    .ending.win: epic (white flash, the picture zooms in, golden rays and sparks, the title slams in)
    .ending.lost: dramatic (out of black and grey, the camera shakes at "HA HA HA", red heartbeat, falling ash) */
@@ -748,6 +809,25 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
   animation: ash-fall var(--d, 9s) linear var(--delay, 0s) infinite;
 }
 .ending-fx .ash.ember { background: #ff6a3d; box-shadow: 0 0 6px #ff3d1a; }
+/* --- lost because the sand ran out: the empty hourglass drops in over the title, golden sand falls instead of ash */
+.ending-hourglass { display: none; }
+.ending.time .ending-hourglass {
+  --sand: #d9b56b;
+  --glass-empty: rgb(150 190 215 / 0.18);
+  display: inline-block;
+  margin-bottom: 0.4rem;
+  opacity: 0;
+  filter: drop-shadow(0 4px 0 rgb(0 0 0 / 0.6)) drop-shadow(0 0 18px rgb(255 200 60 / 0.35));
+}
+.ending.time .ending-hourglass svg { display: block; image-rendering: pixelated; width: clamp(56px, 9vw, 96px); height: auto; }
+.ending.time.play .ending-hourglass { animation: hourglass-drop 1.4s cubic-bezier(0.3, 1.4, 0.5, 1) 0.8s forwards; }
+@keyframes hourglass-drop {
+  0% { opacity: 0; transform: translateY(-40px) rotate(-180deg); }
+  60% { opacity: 1; transform: translateY(4px) rotate(8deg); }
+  100% { opacity: 1; transform: translateY(0) rotate(0); }
+}
+.ending.time .ending-title { font-size: clamp(2.6rem, 9vw, 6.5rem); }
+.ending-fx .ash.sand { background: #d9b56b; box-shadow: 0 0 4px rgb(255 210 120 / 0.55); }
 @keyframes ash-fall {
   0% { transform: translate(0, 0); opacity: 0; }
   10% { opacity: 1; }

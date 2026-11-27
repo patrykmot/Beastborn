@@ -18,6 +18,7 @@ Code: `beastborn/game/bgn.py` (format), `beastborn/game/recorder.py` (recording)
 | 4 | players | `2` | number of players: always `2` (`NUM_PLAYERS`) |
 | 5 | names | `Learner\|Opponent` | player names in seat order, `\|` between them; `%`, `[`, `]`, `\|` and line breaks are written `%25`, `%5B`, `%5D`, `%7C`, `%0A`, `%0D` |
 | 6 | game data | `a1:(b2,-) ...` | the command log, see below |
+| 7 | turn limit | `t200` | only in a game with a turn limit (the sands of time, `MAX_GAME_TURNS`: every game against the bot): `t` + the limit. No field = no limit, so older lines read as before |
 
 A `.bgn` file is UTF-8 with any number of games, one per line (empty lines are skipped).
 The seed is all `new_game` needs, so a record replays only with the same `units.json` and `constant.py` it was

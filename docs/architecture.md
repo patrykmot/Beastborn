@@ -75,6 +75,11 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
   - When every unit had its turn, the next round starts.
   - Events: `RoundStarted`, `TurnStarted(player, round, unit_id)`, `TurnEnded(player, unit_id, idle)`
     (`idle` = it neither moved nor attacked).
+  - The sands of time: `new_game` / `map_game` / `custom_game(..., max_turns=N)` give a game at most N unit turns
+    (`GameState.max_turns`, `turns`; the web server sets `MAX_GAME_TURNS` for every game with a bot, none for humans
+    only; units skipped because they cannot act use none). When the last one is over: `TimeRanOut(turns)`, every
+    Boss falls with its army, every player is eliminated, `GameOver(None)`, `GameView.timed_out`.
+    `GameView.turns_left` counts the turns not over yet (the running one too). BGN records the limit (`[t200]`).
 - Queries:
   - `view()` returns a read-only `GameView` (with `active_unit`).
   - `reachable_tiles(unit_id)` returns cost and path for every tile the active unit can reach.
@@ -230,7 +235,7 @@ Nothing in `game/` or `ui/` changes. `test_swapping_calculation_engine_changes_r
     (default `AllFindActionStrategy`) **best first** by the value of the board right after each action, for the player
     who moves now: `value = score difference / AI_SCORE_SCALE + net(afterstate)`. The score part is exact; the network
     (`AfterstateNet`, a small ResNet over 16 planes of 10x10: terrain, both sides' units with HP, energy and venom,
-    both Bosses; LeakyReLU activations, slope `AI_LEAKY_SLOPE`; drawing: `docs/beastborn_afterstate_net.png`) only
+    both Bosses; the turns left join at the hidden layer, `AI_TIME_INPUTS`; LeakyReLU activations, slope `AI_LEAKY_SLOPE`; drawing: `docs/beastborn_afterstate_net.png`) only
     guesses how the score will change later. Its last layer starts at zero, so a new network gives the
     exact score order. A won game is `+inf`, a lost one `-inf`. It reads `MAP_SIZE` x `MAP_SIZE` boards (a custom
     board of another size raises `ValueError`). Each action is tried with `submit` and undone with `rollback`; the ranking is
