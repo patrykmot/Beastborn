@@ -191,7 +191,7 @@ AI_EPSILON: Final[float] = 0.05
 #    MAX_GAME_TURNS unit turns. Values differ by ~0.04-0.07 between the best 3 moves: 0.5 = nearly uniform, 0.01 = greedy.
 AI_TEMPERATURE_MIN: Final[float] = 0.000001  # least randomness, reached at the end of a cycle
 AI_TEMPERATURE_MAX: Final[float] = 1.0  # most randomness, at the start of every cycle (after each warm restart)
-AI_TEMPERATURE_CYCLE_EPOCHS: Final[int] = 200  # epochs in one cycle: 1 = full cycle every epoch, 10 = one over 10
+AI_TEMPERATURE_CYCLE_EPOCHS: Final[int] = 500  # epochs in one cycle: 1 = full cycle every epoch, 10 = one over 10
 AI_LEARNING_RATE: Final[float] = 1e-3  # Adam
 AI_MEMORY_SIZE: Final[int] = 300_000  # replay memory (transitions)
 AI_BATCH_SIZE: Final[int] = 128  # transitions per training step
@@ -223,9 +223,9 @@ AI_TRAINING_CHALLENGER: Final[Path | None] = None  # None = no challenger: every
 BENCHMARK_EVERY_EPOCHS: Final[int] = 2  # train_monitor.py: a benchmark after epoch 10, 20, 30...
 BENCHMARK_GAMES: Final[int] = 100  # games per benchmark
 BENCHMARK_OPPONENT: Final[str] = "ai"  # "random" (a random legal turn) or "ai" (BENCHMARK_OPPONENT_WEIGHTS)
-BENCHMARK_OPPONENT_WEIGHTS: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safetensors.good1"
+BENCHMARK_OPPONENT_WEIGHTS: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safetensors.good7.20261129"
 # tools/train_monitor.py: the AI its benchmarks are played against (always "ai", shown in the Benchmarks panel)
-TRAIN_MONITOR_BENCHMARK_AI: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safetensors.good4.20261115"
+TRAIN_MONITOR_BENCHMARK_AI: Final[Path] = PACKAGE_DIR / "data" / "ai_bot.safetensors.good7.20261129"
 BENCHMARK_MAP_SEED: Final[int] = 1  # seed of the first map (game i uses BENCHMARK_MAP_SEED + i)
 BENCHMARK_SEED: Final[int] = 1  # seed of the random choices (Top-K sampling, random opponent, ties)
 

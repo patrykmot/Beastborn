@@ -16,7 +16,10 @@ It reads the epoch rows the trainer appends to ``--csv`` (or the epoch lines of 
 new rows every 2 seconds, reading only what was added since the last check. Every run in the file is listed; with
 "Follow newest run" the view jumps to a new run as soon as its first epoch is written.
 
-Charts: results (% wins, losses, stopped), unit turns (all games, won ones, lost ones), score and training loss.
+Charts: results (% wins, losses, stopped), unit turns (all games, won ones, lost ones), score, training loss, the
+max temperature of the games (``max_epoch_t``: the highest and lowest of the epoch, as the cosine annealing falls) and
+the score for the network (the reward of each game's last transition: mean, median, min and max of the epoch). The
+last two need a csv written by a trainer that has these columns (older runs and log files show no data there).
 Thin lines are the epoch values, thick ones the moving average over the "Average" epochs. Move the mouse over a chart
 to read the values of one epoch.
 
@@ -81,7 +84,9 @@ CANDIDATES: tuple[str, ...] = ("train_ai_bot.csv", "train_ai_bot.log")
 GAMES_CANDIDATES: tuple[str, ...] = ("train_ai_bot.bgn",)
 DEFAULT_DELAY_MS: int = 500  # Games tab: time between two steps when it plays by itself
 NUMBERS: tuple[str, ...] = ("epoch", "epochs", "games", "wins", "losses", "draws", "stopped", "unit_turns",
-                            "win_turns", "loss_turns", "score", "loss", "memory", "steps", "seconds")
+                            "win_turns", "loss_turns", "score", "loss", "memory", "steps", "seconds",
+                            "temperature_high", "temperature_low",
+                            "net_score_mean", "net_score_median", "net_score_min", "net_score_max")
 BENCHMARK_NUMBERS: tuple[str, ...] = ("epoch", "games", "wins", "losses", "draws", "stopped", "unit_turns",
                                       "win_turns", "loss_turns", "score", "seconds")  # tools/eval_ai_bot.py --csv
 EVAL_SCRIPT: Path = Path(__file__).resolve().with_name("eval_ai_bot.py")
@@ -92,6 +97,7 @@ TRAINING_GAMES, BENCHMARK_GAMES = "training games", "benchmark games"  # the Gam
 BG, PANEL, TEXT, MUTED, GRID, AXIS = "#1c1d22", "#25272e", "#e8e8ea", "#9a9ca5", "#33353d", "#4a4d57"
 WIN, LOSS, STOPPED = "#4cc38a", "#ef6461", "#a0a4ad"
 TURNS, SCORE, TRAIN_LOSS, WARN = "#6aa9ff", "#c58af9", "#f2a53a", "#f2a53a"
+TEMPERATURE, TEMPERATURE_LOW = "#ff8a5c", "#5cc8d6"
 PLAYER_COLOURS = ("#d6483f", "#3e7cde", "#e2b830", "#a056cc")  # as in the browser
 GRASS, MUD, HIGH_GROUND = "#3f5f38", "#6b5434", "#c8d9a0"
 ACTIVE, HP_BAR, HP_EMPTY, BOSS_RING, VENOM = "#ffec5a", "#5ad264", "#6e1e1e", "#fadc78", "#8cf03c"
@@ -2083,8 +2089,8 @@ class Monitor(tk.Tk):
         super().__init__()
         self.title("Beastborn training monitor")
         self.configure(background=BG)
-        self.geometry("1280x860")
-        self.minsize(1100, 680)
+        self.geometry("1280x980")
+        self.minsize(1100, 780)
         self.source: Source | None = None
         self.benchmark: Benchmark | None = None  # of the opened statistics file
         self.shown_run: str | None = None
@@ -2173,12 +2179,17 @@ class Monitor(tk.Tk):
         self.turns = LineChart(charts, "Unit turns per game", on_hover=self.hover)
         self.score = LineChart(charts, "Score per game", on_hover=self.hover)
         self.loss = LineChart(charts, "Training loss", digits=4, on_hover=self.hover)
-        self.charts = (self.results, self.bench, self.turns, self.score, self.loss)
+        self.temperature = LineChart(charts, "Max temperature per game", digits=3, on_hover=self.hover)
+        self.net_score = LineChart(charts, "Score for network per game (last transition)", digits=3,
+                                   on_hover=self.hover)
+        self.charts = (self.results, self.bench, self.turns, self.score, self.loss, self.temperature, self.net_score)
         for i, widget in enumerate((self.results, self.bench, self.panel, self.turns, self.score, self.loss)):
             widget.grid(row=i // 3, column=i % 3, sticky="nsew", padx=4, pady=4)
+        self.temperature.grid(row=2, column=0, sticky="nsew", padx=4, pady=4)
+        self.net_score.grid(row=2, column=1, columnspan=2, sticky="nsew", padx=4, pady=4)
         for i in range(3):
             charts.columnconfigure(i, weight=1, uniform="charts")
-        for i in range(2):
+        for i in range(3):
             charts.rowconfigure(i, weight=1, uniform="charts")
 
         self.window.trace_add("write", lambda *_: self.refresh())
@@ -2338,7 +2349,7 @@ class Monitor(tk.Tk):
         span = {"last 25": 25, "last 50": 50, "last 100": 100, "last 200": 200}.get(self.span.get())
 
         def column(name: str) -> list[float | None]:
-            return [row[name] for row in rows]
+            return [row.get(name) for row in rows]  # a log file (or an older csv) has no newer columns
 
         def percent(name: str) -> list[float | None]:
             return [row[name] / row["games"] * 100 if row[name] is not None and row["games"] else None
@@ -2354,6 +2365,12 @@ class Monitor(tk.Tk):
                           series("lost", LOSS, column("loss_turns"))]),
             (self.score, [series("score", SCORE, column("score"))]),
             (self.loss, [series("loss", TRAIN_LOSS, column("loss"))]),
+            (self.temperature, [series("highest", TEMPERATURE, column("temperature_high")),
+                                series("lowest", TEMPERATURE_LOW, column("temperature_low"))]),
+            (self.net_score, [series("max", WIN, column("net_score_max")),
+                              series("mean", SCORE, column("net_score_mean")),
+                              series("median", TURNS, column("net_score_median")),
+                              series("min", LOSS, column("net_score_min"))]),
         )
         epochs = [row["epoch"] or 0.0 for row in rows]
         start = max(0, len(epochs) - span) if span else 0

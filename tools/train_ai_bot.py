@@ -6,7 +6,7 @@ Run from the project root::
 
     python tools/train_ai_bot.py --games 200 --seed 1
     python tools/train_ai_bot.py --games 200 --load beastborn/data/ai_bot.safetensors --seed 201
-    python tools/train_ai_bot.py --games 100 --epochs 20 --opponent-weights beastborn/data/ai_bot.opponent.safetensors
+    python tools/train_ai_bot.py --games 100 --epochs 20
     python tools/train_ai_bot.py --games 100 --challenger ""   # only the opponent, no TRAINING_CHALLENGER
     python tools/train_ai_bot.py --adventure --games 100 --epochs 50   # the adventure bot, on the maps of maps.json
 
@@ -23,9 +23,9 @@ Both write the same ``train_ai_bot.log`` / ``.csv`` / ``.bgn``, so ``tools/train
 the games of the first. Each run is its own run in the csv; its log says which maps it plays (``Maps: ...``).
 
 Training runs in ``--epochs`` rounds (default 10) of ``--games`` games each, so ``--games 100 --epochs 20`` plays
-2000 games. After every epoch the learner's weights are written to the opponent's file (``--opponent-weights``,
-default ``<out>.opponent.safetensors`` next to ``--out``) and the opponent is loaded again from that file, so it
-gets smarter epoch by epoch. Each epoch ends with one summary line in the log.
+2000 games. After every epoch the learner's weights are written to the opponent's file (``<out>.opponent.safetensors``
+next to ``--out``) and the opponent is loaded again from that file, so it gets smarter epoch by epoch. Each epoch
+ends with one summary line in the log.
 
 The learner (a LEARNING ``AIFindActionStrategy``) plays one side of 10x10 games: P1 in even games, P2 in odd ones,
 so it learns both sides. It looks one unit turn ahead (no alpha-beta): it plays the best action, or, with probability
@@ -42,8 +42,8 @@ with Warm Restarts (``cosine_annealing_temperature``) in two steps:
 
  Equally good actions come in random order (base strategy ``RandomAllFindActionStrategy``, repeatable
 for the seed): with a fixed order the first one, waiting, would always win the tie, and a new network (all moves
-worth 0) would never walk towards the enemy. The opponent is a frozen WORKING copy of the network loaded from
-``--opponent-weights`` (default the ``--load`` file; without a file: a new network = best score).
+worth 0) would never walk towards the enemy. The opponent is a frozen WORKING copy of the network: it always starts
+as a new network (fresh weights, also with ``--load``) and gets the learner's weights after every epoch.
 
 Every second game is played against the TRAINING_CHALLENGER instead: a fixed AI loaded from ``--challenger`` (default
 AI_TRAINING_CHALLENGER in constant.py; None there or ``--challenger ""`` = none: every game against the opponent),
@@ -166,7 +166,7 @@ def cosine_annealing_temperature(step: int, total_steps: int, temperature_min: f
 
 
 def train(
-    games: int = 100, opponent_weights: Path | None = None, load: Path | None = None,
+    games: int = 100, load: Path | None = None,
     out: Path = C.AI_WEIGHTS_FILE, seed: int = 1, save_every: int = 10, max_game_turns: int = C.MAX_GAME_TURNS,
     log_file: Path | None = Path("train_ai_bot.log"), epochs: int = DEFAULT_EPOCHS,
     csv_file: Path | None = None, bgn_file: Path | None = None, temperature_min: float = C.AI_TEMPERATURE_MIN,
@@ -179,7 +179,7 @@ def train(
     ``temperature_min`` over a cycle of ``total_games_number`` games (None = games x AI_TEMPERATURE_CYCLE_EPOCHS, i.e.
     that many epochs), then a warm restart. Inside a game it falls from there to 0 over ``max_game_turns`` unit turns.
     ``max_game_turns``: the turn limit of every game (MAX_GAME_TURNS, as against the bot; shorter = quicker tests).
-    The opponent: ``opponent_weights`` (None = ``load``; no file = a new network), always its best action.
+    The opponent: always starts as a new network (fresh weights, even with ``load``), always its best action.
     After every epoch the opponent gets the learner's weights: they are saved to its file and loaded again.
     ``challenger_weights``: the TRAINING_CHALLENGER, a fixed AI (always its best action) that plays every second game
     instead of the opponent (None = no challenger: every game against the opponent).
@@ -195,16 +195,15 @@ def train(
         raise ValueError("maps: at least one map (None = random maps)")
     if total_games_number is None:
         total_games_number = games * C.AI_TEMPERATURE_CYCLE_EPOCHS  # one cycle = AI_TEMPERATURE_CYCLE_EPOCHS epochs
-    opponent_file: Path = (Path(opponent_weights) if opponent_weights is not None
-                           else Path(out).with_name(Path(out).stem + ".opponent.safetensors"))
+    opponent_file: Path = Path(out).with_name(Path(out).stem + ".opponent.safetensors")
     handler: logging.Handler | None = _log_to_file(log_file)
     try:
         rng = random.Random(seed)
         map_rng: Random | None = random.Random(seed) if maps else None  # its own: the rest plays as without maps
         learner = AIFindActionStrategy(AIMode.LEARNING, weights=load, seed=seed,
                                        base=RandomAllFindActionStrategy(random.Random(rng.random())))
-        frozen: AIFindActionStrategy = getOpponent(None, load, opponent_weights, rng, seed)
-        challenger: AIFindActionStrategy | None = (getOpponent(None, None, Path(challenger_weights), rng, seed)
+        frozen: AIFindActionStrategy = getOpponent(None, rng, seed)  # fresh weights: a new network
+        challenger: AIFindActionStrategy | None = (getOpponent(Path(challenger_weights), rng, seed)
                                                    if challenger_weights is not None else None)
         train_from: int = C.AI_WARMUP_MEMORY
         log.info("Training: %d epochs x %d games from seed %d vs ai (%s), max %d unit turns, "
@@ -256,7 +255,7 @@ def train(
                 if csv_file is not None:
                     _append_csv(csv_file, run, epoch, epochs, played, len(learner.memory), summary.steps, seconds)
                 if _save(learner, opponent_file):  # a smarter opponent: the learner now
-                    frozen = getOpponent(frozen, load, opponent_file, rng, seed)
+                    frozen = getOpponent(opponent_file, rng, seed)
 
                     log.info("epoch %d/%d: opponent updated from %s", epoch + 1, epochs, opponent_file)
         except KeyboardInterrupt:
@@ -273,9 +272,9 @@ def train(
             handler.close()
 
 
-def getOpponent(frozen: AIFindActionStrategy | None, load: Path | None, opponent_weights: Path | None, rng: Random,
-                seed: int) -> AIFindActionStrategy:
-    frozen = AIFindActionStrategy(AIMode.WORKING, weights=opponent_weights or load, seed=seed,
+def getOpponent(weights: Path | None, rng: Random, seed: int) -> AIFindActionStrategy:
+    """A frozen WORKING AI that always plays its best action; ``weights`` None = a new network (fresh weights)."""
+    frozen = AIFindActionStrategy(AIMode.WORKING, weights=weights, seed=seed,
                                   base=RandomAllFindActionStrategy(random.Random(rng.random())),
                                   rng=random.Random(rng.random()), temperature=0.0,
                                   top_k=1)  # Top-K keep it low  0.2 means be greedy, play best moves mostly!
@@ -527,7 +526,7 @@ def _log_to_file(log_file: Path | None) -> logging.Handler | None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    # no abbreviations: an old "--opponent ai" must not be taken for "--opponent-weights ai"
+    # no abbreviations: an option must be written out in full
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("--adventure", action="store_true",
                         help="train the adventure bot: only on the hand-made maps of --maps, its own weights")
@@ -536,8 +535,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--games", type=int, default=100, help="games per epoch")
     parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS,
                         help="rounds of --games games; the opponent gets the learner's weights after each one")
-    parser.add_argument("--opponent-weights", type=Path,
-                        help="weights of the opponent (default: --load); overwritten after every epoch")
     parser.add_argument("--challenger", default=str(C.AI_TRAINING_CHALLENGER or ""),  # None in constant.py: none
                         help='weights of the TRAINING_CHALLENGER, the fixed AI of every second game ("" = none)')
     parser.add_argument("--load", type=Path, help="weights to continue from (default: a new network)")
@@ -556,7 +553,7 @@ def main(argv: list[str] | None = None) -> None:
         maps: list[GameMap] | None = load_maps(args.maps) if args.adventure else None
     except ValueError as error:  # MapError: say what is wrong with the file, no traceback
         parser.error(str(error))
-    train(args.games, args.opponent_weights, args.load,
+    train(args.games, args.load,
           args.out or (C.AI_ADVENTURE_WEIGHTS_FILE if args.adventure else C.AI_WEIGHTS_FILE), args.seed,
           args.save_every, log_file=args.log, epochs=args.epochs,
           csv_file=Path(args.csv) if args.csv else None, bgn_file=Path(args.bgn) if args.bgn else None,

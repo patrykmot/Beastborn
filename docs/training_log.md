@@ -70,3 +70,8 @@ Looks super good. Benchmark  won 66% vs ai_bot.safetensors.good4.20261115
 # Results of trainingADVENTURE (2026.11.26)
 Looks not so good, most of the games are ending as stopped - add killing of boss at the end?
 ![img_1.png](pic/img_15.png)
+
+
+# Results of training (2026.11.29) normal network (not adventure)
+Looks very good! New network with turns as input and max moves.
+![img_1.png](img_1.png)
