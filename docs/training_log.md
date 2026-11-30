@@ -74,4 +74,9 @@ Looks not so good, most of the games are ending as stopped - add killing of boss
 
 # Results of training (2026.11.29) normal network (not adventure)
 Looks very good! New network with turns as input and max moves.
-![img_1.png](img_1.png)
+![img_1.png](pic/img_16.png)
+
+
+# Results of training (2026.11.30) Adventure
+I think looks good. I lost it 2/2 haha
+![img_1.png](pic/img_17.png)
