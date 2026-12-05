@@ -136,7 +136,7 @@ def test_a_bgn_line_without_the_field_has_no_limit():
 # ---------------------------------------------------------------- the browser
 @pytest.fixture
 def client():
-    def quick_bot(rng):
+    def quick_bot(rng, weights=None):
         return BotPlayerController(depth=1, rng=rng, find_action_strategy=RandomAllFindActionStrategy(rng))
 
     return create_app(SessionStore(max_sessions=5), bot_factory=quick_bot).test_client()

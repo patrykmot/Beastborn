@@ -3,6 +3,7 @@
 """Hand-made maps (beastborn/data/maps.json): loading, validation, playing one, choosing one in the web API."""
 import copy
 import json
+import random
 
 import pytest
 
@@ -14,7 +15,7 @@ from beastborn.game import MapError, load_maps, map_game
 from beastborn.game.maps import parse_maps
 from beastborn.i18n import load_labels
 from beastborn.ui.interaction import Interaction
-from beastborn.ui.web.app import create_app
+from beastborn.ui.web.app import bot_weights, create_app, default_bot
 from beastborn.ui.web.sessions import SessionStore
 
 FLAT = ["." * 10] * 10
@@ -134,7 +135,7 @@ def test_a_valid_map_file_loads(tmp_path):
 
 
 # ------------------------------------------------------------------ web API
-def quick_bot(rng):  # depth 1 and the random strategy (as in test_web_api.py)
+def quick_bot(rng, weights=None):  # depth 1 and the random strategy (as in test_web_api.py)
     return BotPlayerController(depth=1, rng=rng, find_action_strategy=RandomAllFindActionStrategy(rng))
 
 
@@ -177,3 +178,28 @@ def test_broken_maps_file_is_reported_but_random_maps_still_work(tmp_path):
     assert response.status_code == 500 and "'terrain' has 3 rows" in response.json["detail"]
     assert client.post("/api/games", json={"map": "test"}).status_code == 500
     assert client.post("/api/games", json={"seed": 1}).status_code == 201
+
+# ---------------------------------------------------------------- which AI Kali plays with
+def test_kali_plays_the_adventure_ai_on_a_hand_made_map_and_the_general_ai_on_a_random_map():
+    used = []
+
+    def recording_bot(rng, weights):
+        used.append(weights)
+        return quick_bot(rng, weights)
+
+    client = create_app(SessionStore(), bot_factory=recording_bot).test_client()
+    assert client.post("/api/games", json={"map": "king_of_the_hill", "bots": [1]}).status_code == 201
+    assert client.post("/api/games", json={"seed": 7, "bots": [1]}).status_code == 201
+    assert used == [C.AI_ADVENTURE_WEIGHTS_FILE, C.AI_WEIGHTS_FILE]
+    assert C.AI_ADVENTURE_WEIGHTS_FILE.name == "ai_bot.adventure.safetensors"
+    assert C.AI_WEIGHTS_FILE.name == "ai_bot.safetensors"
+
+
+def test_the_default_bot_loads_the_weights_it_is_given():
+    bot = default_bot(random.Random(1), C.AI_ADVENTURE_WEIGHTS_FILE)
+    assert bot.find_action_strategy.weights == C.AI_ADVENTURE_WEIGHTS_FILE
+
+
+def test_missing_adventure_ai_falls_back_to_the_general_one(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "AI_ADVENTURE_WEIGHTS_FILE", tmp_path / "missing.safetensors")
+    assert bot_weights(hand_made_map=True) == C.AI_WEIGHTS_FILE

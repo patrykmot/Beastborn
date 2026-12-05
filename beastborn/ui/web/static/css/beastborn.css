@@ -874,3 +874,135 @@ body.watching .tile { cursor: not-allowed; }  /* WatchState: a bot plays, the bo
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
+
+/* ------------------------------------------------------------------ Hall of Fame (img/hof.jpg)
+   #hof: full screen over everything; a scrollable list of heroes, the best first. #hof-ask: the name box on the
+   victory screen. Big letters and medals: made to be read by young knights. */
+.hof { position: fixed; inset: 0; z-index: 2100; overflow: hidden; background: #000; animation: hof-in 0.5s ease-out; }
+.hof-image {
+  position: absolute;
+  inset: 0;
+  background: url(/static/img/hof.jpg) center / cover no-repeat;
+  image-rendering: pixelated;
+  animation: ken-burns 30s ease-in-out infinite alternate;
+}
+.hof::after {  /* darker at the edges: the list stays readable on any part of the picture */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, rgb(0 0 0 / 0.15) 30%, rgb(0 0 0 / 0.7) 100%);
+  pointer-events: none;
+}
+.hof-panel {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 3vh;
+  max-height: calc(100vh - 8vh - 72px);  /* grows with the list, ends above the Close button, then scrolls */
+  width: min(94vw, 760px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 10px;
+  background: rgb(14 16 21 / 0.78);
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #c9a227, 0 10px 0 rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(2px);
+}
+.hof-title {
+  margin: 0;
+  text-align: center;
+  font: 700 clamp(2rem, 6vw, 3.6rem) / 1.1 var(--px-font);
+  text-transform: uppercase;
+  color: #ffd84d;
+  text-shadow: 0 4px 0 #7a4a00, 0 0 22px rgb(255 200 60 / 0.75);
+}
+.hof-subtitle { margin: 0.3rem 0 0.8rem; text-align: center; color: #e9e2cf; font-size: clamp(0.95rem, 2vw, 1.1rem); }
+.hof-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 6px 2px 2px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #c9a227 transparent;
+}
+.hof-row {
+  display: grid;
+  grid-template-columns: 3.2rem 1fr auto;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  background: rgb(255 255 255 / 0.07);
+  box-shadow: 0 0 0 2px var(--ink);
+  animation: hof-row-in 0.4s ease-out both;
+}
+.hof-place {
+  display: grid;
+  place-items: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  font: 700 1.3rem / 1 var(--px-font);
+  color: #fff;
+  background: #3a3f4b;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.hof-medal { font-size: 2.2rem; background: none; box-shadow: none; }
+.hof-name { font: 700 clamp(1.15rem, 3vw, 1.6rem) / 1.15 var(--px-font); color: #fff; overflow-wrap: anywhere; }
+.hof-details { margin-top: 2px; font-size: 0.85rem; color: #c8c2b2; }
+.hof-details i { margin-right: 3px; }
+.hof-details span { white-space: nowrap; }
+.hof-points { text-align: right; font: 700 clamp(1.3rem, 3.6vw, 1.9rem) / 1 var(--px-font); color: #ffd84d; white-space: nowrap; }
+.hof-points small { display: block; margin-top: 3px; font: 400 0.75rem / 1 var(--bs-body-font-family); color: #c8c2b2; text-align: right; }
+.hof-row.top-1 { background: rgb(255 216 77 / 0.2); }
+.hof-row.top-2 { background: rgb(210 220 235 / 0.14); }
+.hof-row.top-3 { background: rgb(205 127 50 / 0.16); }
+.hof-row.mine { background: rgb(34 197 94 / 0.28); box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #4ade80, 0 0 22px rgb(74 222 128 / 0.6); animation: hof-row-in 0.4s ease-out both, hof-glow 1.6s ease-in-out 0.5s infinite; }
+.hof-you { display: inline-block; margin-left: 8px; padding: 1px 8px; font: 700 0.9rem / 1.4 var(--px-font); color: var(--ink); background: #4ade80; vertical-align: middle; }
+.hof-message { padding: 2rem 1rem; text-align: center; font-size: 1.2rem; color: #e9e2cf; }
+.hof-close {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 3vh;
+  min-width: 220px;
+  transform: translateX(-50%);
+  color: #fff;
+  background: rgb(10 12 16 / 0.85);
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--ink), 0 4px 0 rgb(0 0 0 / 0.5);
+}
+.hof-close:hover, .hof-close:focus-visible { color: var(--ink); background: #fff; }
+@keyframes hof-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes hof-row-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes hof-glow { 50% { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #bbf7d0, 0 0 34px rgb(74 222 128 / 0.9); } }
+
+/* the name box on the victory screen, above its Close button */
+.hof-ask {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: calc(5vh + 64px);
+  width: min(92vw, 560px);
+  transform: translateX(-50%);
+  padding: 14px 18px 16px;
+  text-align: center;
+  color: #fff;
+  background: rgb(10 12 16 / 0.85);
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #c9a227, 0 8px 0 rgb(0 0 0 / 0.45);
+  animation: hof-ask-in 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+.hof-ask-title { font: 700 clamp(1.5rem, 4.5vw, 2.2rem) / 1.1 var(--px-font); color: #ffd84d; text-shadow: 0 3px 0 #7a4a00; }
+.hof-ask-text { display: block; margin: 6px 0 10px; font-size: 1.1rem; }
+.hof-ask-row { display: flex; gap: 8px; }
+.hof-ask-row .form-control { flex: 1 1 auto; min-width: 0; font: 700 1.3rem var(--px-font); border-radius: 2px; }
+.hof-ask-row .btn { white-space: nowrap; }
+.hof-ask.shake { animation: hof-shake 0.4s; }
+@keyframes hof-ask-in { from { opacity: 0; transform: translate(-50%, 40px) scale(0.9); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes hof-shake { 25% { transform: translate(calc(-50% - 8px), 0); } 75% { transform: translate(calc(-50% + 8px), 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hof, .hof-image, .hof-row, .hof-row.mine, .hof-ask, .hof-ask.shake { animation: none !important; }
+}

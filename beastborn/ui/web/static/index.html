@@ -120,6 +120,9 @@
               <i class="bi bi-play-fill"></i> <span data-i18n="ui.start.start">Start</span>
             </button>
           </form>
+          <button id="btn-hof" type="button" class="btn btn-warning w-100 mt-2">
+            <i class="bi bi-trophy-fill"></i> <span data-i18n="ui.hof.open">Hall of Fame</span>
+          </button>
         </div>
       </div>
     </div>
@@ -192,7 +195,33 @@
     <p id="ending-sub" class="ending-sub"></p>
     <p id="ending-rounds" class="ending-rounds"></p>
   </div>
+  <!-- After a win against the bot on a battlefield: the hero writes a name for the Hall of Fame -->
+  <form id="hof-ask" class="hof-ask d-none" autocomplete="off">
+    <div class="hof-ask-title"><i class="bi bi-trophy-fill"></i> <span data-i18n="ui.hof.ask_title">You are a hero!</span></div>
+    <label class="hof-ask-text" for="hof-name" data-i18n="ui.hof.ask_text">Write your name in the Hall of Fame:</label>
+    <div class="hof-ask-row">
+      <input id="hof-name" class="form-control form-control-lg" type="text" maxlength="20" required
+             placeholder="Your name" data-i18n-placeholder="ui.hof.name_placeholder">
+      <button id="btn-hof-save" type="submit" class="btn btn-warning btn-lg">
+        <i class="bi bi-star-fill"></i> <span data-i18n="ui.hof.save">Save</span>
+      </button>
+    </div>
+  </form>
   <button id="btn-ending-close" class="btn btn-lg ending-close" type="button">
+    <i class="bi bi-x-lg"></i> <span data-i18n="ui.end.close">Close</span>
+  </button>
+</div>
+
+<!-- Hall of Fame (img/hof.jpg): after a win, from the start screen's button, or by itself when nobody touches the start
+     screen for a while (and back again). Close = the start screen. -->
+<div id="hof" class="hof d-none" role="dialog" aria-modal="true" aria-labelledby="hof-title">
+  <div class="hof-image" aria-hidden="true"></div>
+  <div class="hof-panel">
+    <h1 id="hof-title" class="hof-title"><i class="bi bi-trophy-fill"></i> <span data-i18n="ui.hof.title">Hall of Fame</span></h1>
+    <p class="hof-subtitle" data-i18n="ui.hof.subtitle">The bravest knights who beat Ogre Kali on a battlefield</p>
+    <ol id="hof-list" class="hof-list"></ol>
+  </div>
+  <button id="btn-hof-close" class="btn btn-lg hof-close" type="button">
     <i class="bi bi-x-lg"></i> <span data-i18n="ui.end.close">Close</span>
   </button>
 </div>

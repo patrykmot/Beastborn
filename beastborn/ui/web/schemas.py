@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from beastborn.constant import MAP_KEY_MAX_LENGTH, MAX_BOTS, MAX_SEED, NUM_PLAYERS
+from beastborn.constant import DEFAULT_LANGUAGE, HOF_NAME_MAX_LENGTH, MAP_KEY_MAX_LENGTH, MAX_BOTS, MAX_SEED, NUM_PLAYERS
 
 IntentType = Literal["click", "end_turn"]
 
@@ -39,3 +39,12 @@ class IntentRequest(BaseModel):
     type: IntentType
     x: int | None = Field(None, ge=0)
     y: int | None = Field(None, ge=0)
+
+
+class HallOfFameRequest(BaseModel):
+    """The winner's name for the Hall of Fame, and the page's language (the map's name is saved in it)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=HOF_NAME_MAX_LENGTH)
+    language: str = DEFAULT_LANGUAGE

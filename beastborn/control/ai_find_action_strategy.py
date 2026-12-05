@@ -469,6 +469,7 @@ class AIFindActionStrategy(FindActionStrategy):
                 leaky_slope=read_leaky_slope(self.weights) if self.weights is not None else C.AI_LEAKY_SLOPE)
             if self.weights is not None:
                 load_state_dict(net, read_weights(self.weights), verbose=False)
+                log.info("AI weights read from %s", self.weights.resolve())
             self._net = net
         return self._net
 

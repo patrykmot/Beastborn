@@ -11,6 +11,8 @@ formula text set the few rules it was worked out with (``monkeypatch``), and say
 """
 import json
 import math
+import os
+import tempfile
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
@@ -19,6 +21,9 @@ import pytest
 
 from beastborn import constant as C
 from beastborn.domain import EffectKind, EffectSpec, Roster, UnitStats
+
+# The Hall of Fame of a test run goes to a temporary folder, never to the real ~/.beastborn/hof.json
+os.environ[C.ENV_HOF_FILE] = os.path.join(tempfile.mkdtemp(prefix="beastborn-hof-"), C.HOF_FILE_NAME)
 
 # Simple, round-numbered stats for scenario tests. Soldier vs Soldier on flat grass: 4 - 1 = 3 damage.
 SOLDIER = UnitStats(key="soldier", name="Soldier", code="S", hp=10, atk=4, en_atk=2, defense=1, max_en=10, reg_en=6)

@@ -324,6 +324,7 @@ $(function () {
     Sound.play("blip");
     I18n.choose(this.dataset.lang).then(() => {
       StartMaps.render();
+      HallOfFame.render();
       if (state) render();
     });
   });
@@ -456,6 +457,8 @@ $(function () {
     intent: (id, body) => request("POST", `${gameUrl(id)}/intents`, body),
     botStep: (id) => request("POST", `${gameUrl(id)}/bot-step`),
     maps: () => request("GET", "/api/maps"),
+    hallOfFame: () => request("GET", "/api/hall-of-fame"),
+    joinHallOfFame: (id, body) => request("POST", `${gameUrl(id)}/hall-of-fame`, body),
   };
 
   function request(method, url, body) {
@@ -634,9 +637,11 @@ $(function () {
     }
     $("#game-screen, #game-badge, #btn-copy-link").toggleClass("d-none", !inGame);
     Music.play(inGame ? "fight" : "intro");
+    HallOfFame.idle();  // nobody touches the start screen for a while: the Hall of Fame shows up by itself
   }
 
   function showStart() {
+    HallOfFame.hide();
     hideEnding();
     stopWatching();
     state = null;
@@ -1379,8 +1384,9 @@ $(function () {
 
   /** Full screen: win = epic (flash, zoom, golden rays and sparks), lost = dramatic (out of black, shake, ash).
    *  ``timeOut``: lost because the sand ran out: an empty hourglass over the title, and golden sand falls, not ash. */
-  function showEnding(kind, timeOut = false) {
+  function showEnding(kind, timeOut = false, hofGame = null) {
     const $ending = $("#ending");
+    HallOfFame.hideAsk();
     const text = timeOut ? "time" : kind;
     $("#ending-title").text(T(`ui.end.${text}_title`));
     $("#ending-sub").text(T(`ui.end.${text}_text`));
@@ -1404,13 +1410,18 @@ $(function () {
     $ending.addClass("play");
     endingShown = true;
     Music.play(kind === "win" ? "won" : "lost");
-    setTimeout(() => { if (endingShown) $("#btn-ending-close").trigger("focus"); }, kind === "win" ? 2800 : 4800);
+    setTimeout(() => {
+      if (!endingShown) return;
+      if (hofGame) HallOfFame.ask(hofGame);  // the hero writes a name (the Close button skips it)
+      else $("#btn-ending-close").trigger("focus");
+    }, kind === "win" ? 2800 : 4800);
   }
 
   function hideEnding() {
     if (!endingShown) return;
     endingShown = false;
     $("#ending").addClass("d-none").removeClass("play win lost time").find(".ending-fx").empty();
+    HallOfFame.hideAsk();
   }
 
   function showGameOver() {
@@ -1420,9 +1431,11 @@ $(function () {
     if (bot && (winner !== null || timeOut)) {  // against the bot: the big ending instead of the small window
       const kind = timeOut || winner === bot.index ? "lost" : "win";
       const gen = generation;
+      // the Hall of Fame: only a win against the bot on a hand-made map (a battlefield), not on a random one
+      const hofGame = kind === "win" && state.map ? state.game_id : null;
       finale(kind)
         .catch((err) => console.warn("finale skipped", err))  // the ending must come anyway
-        .then(() => { if (gen === generation && state) showEnding(kind, timeOut); });
+        .then(() => { if (gen === generation && state) showEnding(kind, timeOut, hofGame); });
       return;
     }
     $("#winner-text").text(timeOut ? T("ui.end.time_title")
@@ -1439,6 +1452,157 @@ $(function () {
     Sound.play(botWon ? "lose" : "win");
     gameOverModal.show();
   }
+
+
+  // ------------------------------------------------------------------ Hall of Fame
+  /** The heroes who beat the bot on a battlefield, most points first (GET /api/hall-of-fame; the server keeps them in
+   *  ~/.beastborn/hof.json). Shown full screen over img/hof.jpg:
+   *  - after a win: the hero writes a name (remembered in this browser for next time) and sees the new record,
+   *  - from the start screen's button,
+   *  - by itself when nobody touches the start screen for IDLE_MS; and back to the start screen when nobody touches
+   *    the Hall of Fame for IDLE_MS. Close = the start screen. */
+  const HallOfFame = (() => {
+    const IDLE_MS = 15000;
+    const NAME_KEY = "beastborn.hof.name";
+    const PICTURE = "/static/img/hof.jpg";
+    const MEDALS = ["🥇", "🥈", "🥉"];
+    let shown = false;
+    let entries = null;    // as the server sent them (null = loading, false = failed)
+    let mine = -1;         // place of the record just saved (highlighted)
+    let idleTimer = null;
+    let askGame = null;    // game id whose winner is writing a name
+    let saving = false;
+
+    const $hof = () => $("#hof");
+    /** The start screen is showing and nothing covers it (no game, ending, window or open menu). */
+    const onStartScreen = () => !state && !endingShown && !$("#start-screen").hasClass("d-none") &&
+      !$(".modal.show").length && !$(".dropdown-menu.show").length;
+    const mapName = (e) => (e.map_key ? T(`map.${e.map_key}.name`, {}, e.map) : e.map);
+    const dateText = (e) => String(e.date).replace(/-/g, ".");
+
+    function rowHtml(e, index) {
+      const place = index < MEDALS.length
+        ? `<span class="hof-place hof-medal" aria-label="${index + 1}">${MEDALS[index]}</span>`
+        : `<span class="hof-place">${index + 1}</span>`;
+      const you = index === mine ? `<span class="hof-you">${esc(T("ui.hof.you"))}</span>` : "";
+      const classes = ["hof-row", index < 3 ? `top-${index + 1}` : "", index === mine ? "mine" : ""].join(" ");
+      const delay = Math.min(index, 12) * 0.05;  // the rows come in one after another
+      return `<li class="${classes}" style="animation-delay:${delay}s">${place}
+        <div><div class="hof-name">${esc(e.name)}${you}</div>
+          <div class="hof-details"><span><i class="bi bi-map-fill"></i>${esc(mapName(e))}</span> · <span><i class="bi bi-calendar-event"></i>${esc(dateText(e))}</span></div></div>
+        <div class="hof-points"><i class="bi bi-trophy-fill"></i> ${esc(e.points)}<small>${esc(T("ui.hof.points"))}</small></div></li>`;
+    }
+
+    /** Draws the list in the current language (again after a language change). */
+    function render() {
+      const $list = $("#hof-list");
+      if (entries === null) $list.html(`<li class="hof-message">${esc(T("ui.hof.loading"))}</li>`);
+      else if (entries === false) $list.html(`<li class="hof-message">${esc(T("ui.hof.error"))}</li>`);
+      else if (!entries.length) $list.html(`<li class="hof-message">${esc(T("ui.hof.empty"))}</li>`);
+      else $list.html(entries.map(rowHtml).join(""));
+    }
+
+    /** Opens it; ``list``/``place``: just saved (no need to ask the server again), the hero's row is highlighted. */
+    function show(list = null, place = -1) {
+      entries = list;
+      mine = list ? place : -1;
+      shown = true;
+      $hof().removeClass("d-none");
+      $("#hof-list").scrollTop(0);
+      render();
+      if (list) {
+        const $mine = $("#hof-list .hof-row.mine");
+        if ($mine.length) setTimeout(() => $mine[0].scrollIntoView({ block: "center", behavior: "smooth" }), 450);
+      } else {
+        api.hallOfFame()
+          .done((body) => { if (shown && entries === null) { entries = body.entries || []; render(); } })
+          .fail((xhr) => {
+            console.warn("hall of fame unavailable", errorText(xhr));
+            if (shown && entries === null) { entries = false; render(); }
+          });
+      }
+      $("#btn-hof-close").trigger("focus");
+      idle();
+    }
+
+    function hide() {
+      if (!shown) return;
+      shown = false;
+      $hof().addClass("d-none");
+      idle();
+    }
+
+    /** The Close button (or Escape, or nobody touched it for IDLE_MS): back to the start screen. */
+    function close() {
+      const inGame = Boolean(state) || endingShown;
+      hide();
+      if (inGame) showStart();
+    }
+
+    /** (Re)starts the idle clock: shown -> close it; start screen -> show it. Anything else: no clock. */
+    function idle() {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+      if (shown) idleTimer = setTimeout(close, IDLE_MS);
+      else if (onStartScreen()) idleTimer = setTimeout(() => { if (onStartScreen()) show(); else idle(); }, IDLE_MS);
+    }
+
+    // ---------------------------------------------------------------- the name box on the victory screen
+    function ask(gameId) {
+      askGame = gameId;
+      saving = false;
+      const $input = $("#hof-name").val(store.get(NAME_KEY) || "");  // the name from last time
+      $("#btn-hof-save").prop("disabled", false);
+      $("#hof-ask").removeClass("d-none shake");
+      $input.trigger("focus");
+      $input[0].select();
+    }
+
+    function hideAsk() {
+      askGame = null;
+      $("#hof-ask").addClass("d-none");
+    }
+
+    function save() {
+      if (!askGame || saving) return;
+      const $input = $("#hof-name");
+      const name = String($input.val()).trim();
+      if (!name) {  // nothing written yet: wiggle the box
+        const box = $("#hof-ask").removeClass("shake")[0];
+        void box.offsetWidth;
+        box.classList.add("shake");
+        Sound.play("error");
+        $input.trigger("focus");
+        return;
+      }
+      store.set(NAME_KEY, name);
+      saving = true;
+      $("#btn-hof-save").prop("disabled", true);
+      const gameId = askGame;
+      api.joinHallOfFame(gameId, { name, language: I18n.language })
+        .done((body) => {
+          if (askGame !== gameId) return;  // closed meanwhile
+          Sound.play("yay");
+          hideAsk();
+          show(body.entries || [], body.place);
+        })
+        .fail((xhr) => {
+          if (askGame !== gameId) return;
+          toast(errorText(xhr));
+          hideAsk();
+          if (xhr.status === 409) show();  // saved already: show the list anyway
+          else $("#btn-ending-close").trigger("focus");
+        })
+        .always(() => { saving = false; $("#btn-hof-save").prop("disabled", false); });
+    }
+
+    // anything the player does counts: a click, a key, a touch, the wheel, scrolling the list, moving the mouse
+    ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"].forEach((type) =>
+      document.addEventListener(type, () => { if (idleTimer !== null) idle(); }, { capture: true, passive: true }));
+    setTimeout(() => { new Image().src = PICTURE; }, 3000);  // a big picture: load it before it is needed
+
+    return { show, hide, close, idle, ask, hideAsk, save, render, get shown() { return shown; } };
+  })();
 
   // ------------------------------------------------------------------ events
   $("#start-form").on("submit", (e) => { e.preventDefault(); startGame(); });
@@ -1465,6 +1629,9 @@ $(function () {
   $("#btn-new-game").on("click", () => { Sound.play("blip"); showStart(); });
   $("#btn-modal-new-game").on("click", () => { gameOverModal.hide(); showStart(); });
   $("#btn-ending-close").on("click", () => { Sound.play("blip"); showStart(); });
+  $("#btn-hof").on("click", () => { Sound.play("blip"); HallOfFame.show(); });
+  $("#btn-hof-close").on("click", () => { Sound.play("blip"); HallOfFame.close(); });
+  $("#hof-ask").on("submit", (e) => { e.preventDefault(); HallOfFame.save(); });
   $("#btn-end-turn").on("click", () => sendIntent({ type: "end_turn" }));
   $("#btn-copy-link").on("click", () => {
     navigator.clipboard.writeText(location.href)
@@ -1481,6 +1648,10 @@ $(function () {
     .on("mouseleave", () => setHover(null));
 
   $(document).on("keydown", (e) => {
+    if (HallOfFame.shown) {
+      if (e.key === "Escape") HallOfFame.close();
+      return;
+    }
     if (endingShown) {
       if (e.key === "Escape") showStart();
       return;

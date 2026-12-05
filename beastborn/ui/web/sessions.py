@@ -29,6 +29,7 @@ class GameSession:
     created_at: float
     last_access: float
     lock: threading.Lock = field(default_factory=threading.Lock)
+    in_hall_of_fame: bool = False  # the win of this game is saved already (one record per game)
 
 
 class SessionStore:

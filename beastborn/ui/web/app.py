@@ -11,6 +11,7 @@ Every text the page shows comes from ``GET /api/labels/<language>`` (beastborn/d
 from __future__ import annotations
 
 import json
+import logging
 import os
 import random
 from collections.abc import Callable
@@ -22,23 +23,29 @@ from pydantic import BaseModel, ValidationError
 from werkzeug.exceptions import HTTPException
 
 from beastborn import constant as C
+from beastborn.control.ai_find_action_strategy import AIFindActionStrategy
 from beastborn.control.bot import BotPlayerController
 from beastborn.control.controller import PlayerController
 from beastborn.domain.board import Board
 from beastborn.game.maps import GameMap, MapError, find_map, load_maps
 from beastborn.game.setup import map_game, new_game
+from beastborn.game.state import Phase
 from beastborn.game.state_machine import GameStateMachine
-from beastborn.i18n import load_labels
+from beastborn.game.view import GameView
+from beastborn.i18n import load_labels, t
 from beastborn.ui.interaction import Interaction
 from beastborn.ui.interface import UIIntent
+from beastborn.ui.web.hall_of_fame import HallOfFame, HofEntry, default_hof_file
 from beastborn.ui.web.intents import InvalidIntent, to_intent
-from beastborn.ui.web.schemas import IntentRequest, NewGameRequest
+from beastborn.ui.web.schemas import HallOfFameRequest, IntentRequest, NewGameRequest
 from beastborn.ui.web.serializers import JSON, map_json, render
 from beastborn.ui.web.sessions import GameSession, SessionStore, TooManySessions
 
 M = TypeVar("M", bound=BaseModel)
 JsonResponse = tuple[Response, int]
-BotFactory = Callable[[random.Random], PlayerController]  # gets the bot's rng, seeded with the game seed
+# gets the bot's rng (seeded with the game seed) and the AI weights file it should play with (bot_weights())
+BotFactory = Callable[[random.Random, Path], PlayerController]
+log: logging.Logger = logging.getLogger(__name__)
 
 
 class InvalidBody(HTTPException):
@@ -90,18 +97,45 @@ def max_turns(bots: list[int]) -> int | None:
     return C.MAX_GAME_TURNS if bots else None
 
 
-def default_bot(rng: random.Random) -> PlayerController:
-    return BotPlayerController(rng=rng)
+def bot_weights(hand_made_map: bool) -> Path:
+    """The AI Kali plays with: the "adventure" one (trained on the hand-made maps of maps.json) on a hand-made map,
+    the general one on a random map. A missing adventure file falls back to the general one."""
+    if hand_made_map:
+        if C.AI_ADVENTURE_WEIGHTS_FILE.is_file():
+            return C.AI_ADVENTURE_WEIGHTS_FILE
+        log.warning("%s not found: the bot plays with %s", C.AI_ADVENTURE_WEIGHTS_FILE.name, C.AI_WEIGHTS_FILE.name)
+    return C.AI_WEIGHTS_FILE
+
+
+def default_bot(rng: random.Random, weights: Path) -> PlayerController:
+    # the AI's Top-K draws share the bot's rng, so a seeded bot plays the same game again
+    return BotPlayerController(rng=rng, find_action_strategy=AIFindActionStrategy(weights=weights, rng=rng))
+
+
+def hall_of_fame_winner(session: GameSession) -> int | None:
+    """The human who may enter the Hall of Fame: won against the bot on a hand-made map; None for any other game."""
+    ui: Interaction = session.interaction
+    view: GameView = ui.view
+    if view.phase is not Phase.GAME_OVER or view.winner is None or view.timed_out or view.map_key is None:
+        return None
+    if ui.is_bot(view.winner) or not any(ui.is_bot(p.index) for p in view.players):
+        return None
+    return view.winner
 
 
 def create_app(
-    store: SessionStore | None = None, bot_factory: BotFactory = default_bot, maps_file: Path = C.DEFAULT_MAPS_FILE
+    store: SessionStore | None = None,
+    bot_factory: BotFactory = default_bot,
+    maps_file: Path = C.DEFAULT_MAPS_FILE,
+    hof_file: Path | None = None,
 ) -> Flask:
-    """``bot_factory(rng)`` makes the controller of each bot seat (tests pass a quicker bot).
+    """``bot_factory(rng, weights)`` makes the controller of each bot seat (tests pass a quicker bot); ``weights``:
+    see ``bot_weights()``.
 
     The bot's ``rng`` is seeded with the game seed, so the same seed replays the same bot moves (a hand-made map has
     no seed: its bot gets a fresh rng). ``maps_file``: the hand-made maps, read again for every request, so an edit
-    of the file shows up without restarting the server.
+    of the file shows up without restarting the server. ``hof_file``: the Hall of Fame (default: ~/.beastborn/hof.json
+    or $BEASTBORN_HOF_FILE), created with its default record when missing.
     """
     app: Flask = Flask(
         __name__,
@@ -114,6 +148,11 @@ def create_app(
         store = default_store()
     sessions: SessionStore = store
     app.extensions[C.SESSIONS_KEY] = sessions
+    hall_of_fame: HallOfFame = HallOfFame(hof_file if hof_file is not None else default_hof_file())
+    try:
+        hall_of_fame.ensure()
+    except OSError as exc:  # the game still works without it
+        log.warning("Hall of Fame file %s cannot be created: %s", hall_of_fame.path, exc)
 
     @app.errorhandler(HTTPException)
     def json_error(exc: HTTPException) -> JsonResponse:
@@ -162,11 +201,20 @@ def create_app(
         else:
             gsm = new_game(seed=body.seed, player_names=player_names(body.bots), max_turns=max_turns(body.bots))
         seed: int | None = gsm.view().seed  # new_game() picks one when the request has none; a map game has none
-        controllers: dict[int, PlayerController] = {seat: bot_factory(random.Random(seed)) for seat in body.bots}
+        weights: Path = bot_weights(hand_made_map=body.map is not None)
+        controllers: dict[int, PlayerController] = {
+            seat: bot_factory(random.Random(seed), weights) for seat in body.bots
+        }
         try:
             session: GameSession = sessions.create(gsm, controllers)
         except TooManySessions as exc:
             abort(503, description=str(exc))
+        battlefield: str = f"map '{body.map}'" if body.map is not None else f"random map (seed {seed})"
+        if body.bots:
+            log.info("New game %s on %s, player vs bot: the bot plays with AI model %s",
+                     session.id, battlefield, weights.resolve())
+        else:
+            log.info("New game %s on %s, player vs player (no AI)", session.id, battlefield)
         with session.lock:
             return render(session.id, session.interaction), 201
 
@@ -197,6 +245,38 @@ def create_app(
         with session.lock:
             session.interaction.tick()
             return render(session.id, session.interaction)
+
+    @app.get("/api/hall-of-fame")
+    def get_hall_of_fame() -> JSON:
+        """Every record, most points first."""
+        return {"entries": [e.to_json() for e in hall_of_fame.entries()]}
+
+    @app.post("/api/games/<game_id>/hall-of-fame")
+    def add_to_hall_of_fame(game_id: str) -> tuple[JSON, int]:
+        """The winner of a game against the bot on a hand-made map writes their name in (once per game). The points
+        are the winner's score (the trophy in the turn bar), worked out here, not sent by the browser."""
+        body: HallOfFameRequest = parse_body(HallOfFameRequest)
+        session: GameSession = get_session(game_id)
+        with session.lock:
+            winner: int | None = hall_of_fame_winner(session)
+            if winner is None:
+                abort(409, description="Only a win against the bot on a battlefield map goes into the Hall of Fame")
+            if session.in_hall_of_fame:
+                abort(409, description="This win is in the Hall of Fame already")
+            view: GameView = session.interaction.view
+            language: str = body.language if body.language in C.LANGUAGES else C.DEFAULT_LANGUAGE
+            map_name: str = t(view.map_name).render(language) if view.map_name else str(view.map_key)
+            points: int = session.interaction.gsm.score(winner)
+            try:
+                entry: HofEntry
+                place: int
+                entry, place = hall_of_fame.add(body.name, points, map_name, view.map_key)
+            except OSError as exc:
+                log.error("Hall of Fame %s cannot be saved: %s", hall_of_fame.path, exc)
+                abort(500, description="The Hall of Fame cannot be saved")
+            session.in_hall_of_fame = True
+        return {"entry": entry.to_json(), "place": place,
+                "entries": [e.to_json() for e in hall_of_fame.entries()]}, 201
 
     @app.delete("/api/games/<game_id>")
     def delete_game(game_id: str) -> tuple[str, int]:

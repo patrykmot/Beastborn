@@ -26,7 +26,7 @@ def store():
 
 @pytest.fixture
 def client(store):
-    def quick_bot(rng):  # depth 1 and the random strategy: the AI reads only 10x10 boards
+    def quick_bot(rng, weights=None):  # depth 1 and the random strategy: the AI reads only 10x10 boards
         return BotPlayerController(depth=1, rng=rng, find_action_strategy=RandomAllFindActionStrategy(rng))
 
     return create_app(store, bot_factory=quick_bot).test_client()

@@ -246,6 +246,22 @@ ENV_SESSION_TTL: Final[str] = "BEASTBORN_SESSION_TTL"
 ENV_MAX_GAMES: Final[str] = "BEASTBORN_MAX_GAMES"
 GAME_NOT_FOUND: Final[str] = "Game not found or expired"
 
+# ====================================================================== Hall of Fame (beastborn/ui/web/hall_of_fame.py)
+# Players who beat the bot on a hand-made map. The file lives outside the code (in the user's home folder), so a new
+# version of the game never overwrites it; the environment variable below can point it somewhere else.
+ENV_HOF_FILE: Final[str] = "BEASTBORN_HOF_FILE"
+HOF_DIR_NAME: Final[str] = ".beastborn"  # ~/.beastborn/
+HOF_FILE_NAME: Final[str] = "hof.json"
+HOF_NAME_MAX_LENGTH: Final[int] = 20  # characters of a player's name
+HOF_DATE_FORMAT: Final[str] = "%Y-%m-%d %H:%M"  # server's local time
+HOF_DEFAULT_ENTRY: Final[Mapping[str, object]] = MappingProxyType({  # the first record of a new Hall of Fame
+    "name": "Capitan Pump",
+    "points": 1,
+    "date": "1999-05-05 12:00",
+    "map": "Król wzgórza",
+    "map_key": "king_of_the_hill",
+})
+
 # ====================================================================== web assets (tools/fetch_assets.py)
 CDN: Final[str] = "https://cdn.jsdelivr.net/npm"
 JQUERY_VERSION: Final[str] = "3.7.1"

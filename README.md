@@ -23,6 +23,13 @@ Every game gets its own id in the URL (`/?game=<id>`). Refreshing the page keeps
 Games live in server memory. They are lost when the server stops and expire after 2 h without activity.
 Settings: `BEASTBORN_SESSION_TTL` (seconds, default 7200) and `BEASTBORN_MAX_GAMES` (default 500).
 
+**Hall of Fame**: who beat the Ogre on a battlefield (a hand-made map), most points first. The winner writes a name
+(the browser remembers it for next time); the points are the trophy score from the turn bar. The list is kept in
+`~/.beastborn/hof.json` in the home folder of the user running the server (outside the code, so a new version or a
+deploy never overwrites it), or in the file named by `BEASTBORN_HOF_FILE`. A missing file is created at server start
+with one record (Capitan Pump). The start screen shows the Hall of Fame by itself after 15 s without input, and goes
+back after 15 s more.
+
 ## Deploy on PythonAnywhere
 Its automatically deployed from github actions (push to main branch). Look into file deploy.yml.
 
@@ -139,6 +146,8 @@ gercio_eu_pythonanywhere_com_wsgi.py   PythonAnywhere WSGI entry point (producti
 | `POST` | `/api/games/{id}/intents` | `{"type": "click", "x": 3, "y": 5}` / `{"type": "end_turn"}` → state |
 | `POST` | `/api/games/{id}/bot-step` | no body → the bot plays one unit turn (only while `watching`) → state |
 | `DELETE` | `/api/games/{id}` | → 204 |
+| `GET` | `/api/hall-of-fame` | → `{"entries": [{"name", "points", "date", "map", "map_key"}]}`, most points first |
+| `POST` | `/api/games/{id}/hall-of-fame` | `{"name": "Kuba", "language": "pl"}` → 201 `{"entry", "place", "entries"}` (only a won game against the bot on a hand-made map, once; 409 otherwise) |
 
 ## Credits
 
