@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Events emitted by the Game State Machine. Frontends use them for logs and animations."""
 from __future__ import annotations
 
@@ -78,11 +80,18 @@ class TurnEnded:
 
 
 @dataclass(frozen=True)
+class TimeRanOut:
+    """The game's ``turns`` (its turn limit, constant.MAX_GAME_TURNS) are over: every Boss falls, nobody wins."""
+
+    turns: int
+
+
+@dataclass(frozen=True)
 class GameOver:
     winner: int | None
 
 
 GameEvent = (
     RoundStarted | TurnStarted | EnergyRegenerated | EffectTicked | UnitMoved | UnitAttacked
-    | UnitDied | PlayerEliminated | TurnEnded | GameOver
+    | UnitDied | PlayerEliminated | TurnEnded | TimeRanOut | GameOver
 )

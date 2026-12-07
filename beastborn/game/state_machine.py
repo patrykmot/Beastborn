@@ -1,17 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The Game State Machine (GSM).
 
 Owns all state changes: validates commands, asks the Calculation Engine for numbers,
 applies the results and emits events. It contains no formulas of its own.
 
 Turn flow: a round gives every unit on the board one turn. The GSM picks the unit (players cannot choose):
-players take turns in index order (P1, P2, ..., P1, ...), and each player's units go in id order. A unit that
+players take turns (P1, P2, P1, ...), and each player's units go in id order. A unit that
 cannot move or attack right now is put off until no unit that can act is left this round (others may free it).
 In its turn a unit regenerates, its status effects tick, then it moves and attacks until it cannot do anything
 more (the GSM ends its turn) or ``EndTurnCommand`` ends it. When every unit has had its turn, the next round starts.
 
+The sands of time: a game with a turn limit (``GameState.max_turns``, constant.MAX_GAME_TURNS in every game against
+the bot) gives at most that many unit turns. When the last one is over, every Boss falls with its army
+(``TimeRanOut``): every player is eliminated and nobody wins (``GameState.timed_out``). Units skipped because they
+cannot act do not use up a turn.
+
 ``rollback`` undoes the last command exactly. Which whole turns the active unit can play is found by a
 ``FindActionStrategy`` (beastborn/control/find_action_strategy.py) with the queries in "possible actions" below:
 ``reachable_tiles``, ``attack_commands``, ``turn_situation``, ``turn_over`` and ``version``.
+
+``GameListener``s (game/listener.py) are told about every logged command and every rollback, e.g. ``GameRecorder``
+(game/recorder.py), which writes the game in Beastborn Game Notation (game/bgn.py).
 """
 from __future__ import annotations
 
@@ -33,6 +43,7 @@ from beastborn.game.attack_plan import AttackPlan
 from beastborn.game.commands import (
     AttackCommand, Command, CommandResult, CommandType, EndTurnCommand, MoveCommand, WrapperCommand,
 )
+from beastborn.game.listener import GameListener
 from beastborn.game.pathfinding import PathInfo, reachable
 from beastborn.game.state import GameState, Phase
 from beastborn.game.view import GameView, PlayerView, UnitView
@@ -42,14 +53,17 @@ _OUT_OF_REACH: str = "Target is out of range and cannot be reached this turn"
 
 
 class GameStateMachine:
-    def __init__(self, state: GameState, engine: CalculationEngine):
+    def __init__(self, state: GameState, engine: CalculationEngine, listeners: Sequence[GameListener] = ()):
         self._state: GameState = state
         self._engine: CalculationEngine = engine
+        self._listeners: list[GameListener] = list(listeners)  # told about every logged command and rollback
         self.command_log: list[Command] = []  # with the seed this is enough to replay a game
         # _history[i] = (state before command_log[i], its version): what ``rollback`` goes back to
         self._history: list[tuple[GameState, int]] = []
         self._new_versions: count[int] = count(1)
         self._version: int = 0  # one number per distinct state; ``rollback`` brings the old number back
+        # pathfinding results by (board, unit stats, start, energy budget, blocked tiles): see ``_reachable``
+        self._reach_cache: dict[tuple[object, ...], dict[Position, PathInfo]] = {}
         self._handlers: dict[CommandType, Callable[[Any], tuple[CommandResult, Command]]] = {
             CommandType.MOVE: self._move,
             CommandType.ATTACK: self._attack,
@@ -82,6 +96,14 @@ class GameStateMachine:
         self._state.round = 1
         return [ev.RoundStarted(1), *self._next_turn()]
 
+    # ------------------------------------------------------------------ listeners
+    def add_listener(self, listener: GameListener) -> None:
+        """From now on ``listener`` is told about every logged command and every rollback."""
+        self._listeners.append(listener)
+
+    def remove_listener(self, listener: GameListener) -> None:
+        self._listeners.remove(listener)
+
     # ------------------------------------------------------------------ queries
     def view(self) -> GameView:
         s: GameState = self._state
@@ -100,7 +122,13 @@ class GameStateMachine:
             for u in s.sorted_units()
         )
         players: tuple[PlayerView, ...] = tuple(PlayerView(p.index, p.name, p.eliminated) for p in s.players)
-        return GameView(s.board, units, players, s.active_player, s.active_unit, s.round, s.phase, s.winner, s.seed)
+        return GameView(s.board, units, players, s.active_player, s.active_unit, s.round, s.phase, s.winner, s.seed,
+                        s.map_name, s.map_key, s.turns, s.max_turns, s.timed_out)
+
+    def unit_position(self, unit_id: int) -> Position | None:
+        """The tile a unit stands on (None if it is not on the board)."""
+        unit: UnitState | None = self._state.units.get(unit_id)
+        return unit.position if unit is not None else None
 
     def reachable_tiles(self, unit_id: int) -> dict[Position, PathInfo]:
         """Where the active unit can move this turn (empty for any other unit)."""
@@ -161,7 +189,9 @@ class GameStateMachine:
 
     # ------------------------------------------------------------------ commands
     def submit(self, command: Command) -> CommandResult:
-        """Run a command for the active unit. A command that changed the state is added to ``command_log``."""
+        """Run a command for the active unit. A command that changed the state is added to ``command_log``
+        (and the listeners are told).
+        """
         if self._state.phase is not Phase.AWAITING_COMMAND:
             return CommandResult.rejected(f"Game is not accepting commands (phase: {self._state.phase.value})")
         if not isinstance(command, Command):
@@ -184,6 +214,8 @@ class GameStateMachine:
             self.command_log.append(logged)
             self._history.append((before, self._version))
             self._version = next(self._new_versions)
+            for listener in self._listeners:
+                listener.on_command(self, logged, result)
         return result
 
     def rollback(self) -> Command | None:
@@ -196,7 +228,10 @@ class GameStateMachine:
         if not self._history:
             return None
         self._state, self._version = self._history.pop()
-        return self.command_log.pop()
+        command: Command = self.command_log.pop()
+        for listener in self._listeners:
+            listener.on_rollback(self, command)
+        return command
 
     def _run(self, command: Command) -> tuple[CommandResult, Command | None]:
         """Run one command (not a wrapper). Returns the result and the command to log (None = nothing changed).
@@ -380,11 +415,14 @@ class GameStateMachine:
 
         A unit that dies at its turn start or cannot act is skipped. If a whole cycle of units cannot act,
         the next one still gets its turn (its player can only end it), so the game never loops forever.
+        When the game's turn limit is used up, the time runs out instead (``_time_out``).
         """
         s: GameState = self._state
         events: list[ev.GameEvent] = []
         skipped: int = 0
         while True:
+            if s.max_turns is not None and s.turns >= s.max_turns:
+                return [*events, *self._time_out()]
             if not s.units:  # only possible without Bosses (e.g. the balance report): nobody is left to play
                 s.phase, s.winner = Phase.GAME_OVER, None
                 return [*events, ev.GameOver(None)]
@@ -401,6 +439,7 @@ class GameStateMachine:
                 continue
             if self._can_act(unit, unit.energy) or skipped >= len(s.units):
                 s.phase = Phase.AWAITING_COMMAND
+                s.turns += 1
                 return events
             events.append(ev.TurnEnded(unit.owner, unit.id, idle=True))
             skipped += 1
@@ -468,6 +507,19 @@ class GameStateMachine:
             events += self._kill(unit)
         return events
 
+
+    def _time_out(self) -> list[ev.GameEvent]:
+        """The sand has run out: every player still in the game loses its Boss and with it its army. No winner."""
+        s: GameState = self._state
+        events: list[ev.GameEvent] = [ev.TimeRanOut(s.turns)]
+        for player in s.alive_players():
+            army: list[UnitState] = sorted(s.units_of(player.index), key=lambda u: not u.is_boss)  # the Boss first
+            events += [self._remove(unit) for unit in army]
+            player.eliminated = True
+            events.append(ev.PlayerEliminated(player.index))
+        s.phase, s.winner, s.timed_out = Phase.GAME_OVER, None, True
+        events.append(ev.GameOver(None))
+        return events
 
     def _kill(self, unit: UnitState) -> list[ev.GameEvent]:
         s: GameState = self._state
@@ -593,9 +645,21 @@ class GameStateMachine:
         return self._reachable(attacker, budget)
 
     def _reachable(self, unit: UnitState, budget: int) -> dict[Position, PathInfo]:
-        """Tiles the unit can move to with ``budget`` energy (other units block)."""
+        """Tiles the unit can move to with ``budget`` energy (other units block).
+
+        Cached: the same board, unit stats, start, budget and blocked tiles always give the same tiles (the engine
+        never changes in a game). Bots try every move of a unit from one state, and each ``MoveCommand`` checks its
+        destination here: without the cache that is a whole new search for each move. Each caller gets its own dict.
+        """
+        board: Board = self._state.board
         blocked: set[Position] = self._state.occupied() - {unit.position}
-        return reachable(self._state.board, self._engine, unit.stats, unit.position, budget, blocked)
+        key: tuple[object, ...] = (board, unit.stats, unit.position, budget, frozenset(blocked))
+        found: dict[Position, PathInfo] | None = self._reach_cache.get(key)
+        if found is None:
+            if len(self._reach_cache) >= C.REACHABLE_CACHE_SIZE:
+                self._reach_cache.clear()
+            found = self._reach_cache[key] = reachable(board, self._engine, unit.stats, unit.position, budget, blocked)
+        return dict(found)
 
     def _in_range_from(self, attacker: UnitState, origin: Position, target: UnitState) -> bool:
         return self._engine.in_attack_range(attacker.stats, origin.manhattan(target.position))

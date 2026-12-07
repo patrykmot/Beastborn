@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Calculation Engine tests: movement from the design document, combat from docs/game_mechanics.md."""
 from dataclasses import replace
 from fractions import Fraction

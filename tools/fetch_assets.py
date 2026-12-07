@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Download the web client's third-party files into beastborn/ui/web/static/.
 
 The files are committed, so this is only needed to refresh or verify them:

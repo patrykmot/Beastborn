@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The bot player: alpha-beta search (ALG) over whole unit turns.
 
 One ply = one unit turn: every action from the bot's ``FindActionStrategy`` (``find_all_possible_actions(gsm)``,
@@ -38,9 +40,11 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 from beastborn import constant as C
+from beastborn.control import AIFindActionStrategy
 from beastborn.control.bot_voice import BotVoice, Mood
 from beastborn.control.controller import PlayerController
 from beastborn.control.find_action_strategy import FindActionStrategy, RandomAllFindActionStrategy
+from beastborn.domain.player import opponent
 from beastborn.engine.interface import CalculationEngine
 from beastborn.game.commands import Command, CommandResult, CommandType, WrapperCommand
 from beastborn.game.state import GameState, Phase
@@ -136,14 +140,16 @@ class BotPlayerController(PlayerController):
             raise ValueError("The search depth must be at least 1")
         self.depth: int = depth
         self.workers: int = max(1, workers or C.BOT_WORKERS or os.cpu_count() or 1)
-        self.last_message: str | None = None  # what the bot says about the command it chose last
+        self.last_message: str | None = None  # what it says about its last command: a label key (bot.attack.3)
         self.last_value: int | None = None  # search value of that command (for logs, tests and future moods)
         self.last_moves: int = 0  # moves calculated (submitted and rolled back) to choose that command
         self._rng: random.Random = rng or random.Random()
         self._voice: BotVoice = voice or BotVoice(rng=self._rng)
         # default: shares the bot's rng (as before strategies existed), so the same seed still gives the same games
         self.find_action_strategy: FindActionStrategy = (
-            find_action_strategy or RandomAllFindActionStrategy(self._rng)
+            # find_action_strategy or RandomAllFindActionStrategy(self._rng)
+                # Top-K draws share the bot's rng too, so a seeded bot plays the same game again
+                find_action_strategy or AIFindActionStrategy(weights=C.AI_WEIGHTS_FILE, rng=self._rng)
         )
         self._spoke: bool = False  # has the bot said its START line yet
 
@@ -163,19 +169,18 @@ class BotPlayerController(PlayerController):
     # ------------------------------------------------------------------ evaluation
     def evaluate(self, gsm: GameStateMachine, me: int) -> int:
         """How good the board is for player ``me``: my score minus my opponent's (positive = good for me)."""
-        return gsm.score(me) - gsm.score(self._opponent(gsm, me))
+        return gsm.score(me) - gsm.score(opponent(me))
 
     def _terminal_value(self, gsm: GameStateMachine, me: int, depth: int) -> int:
-        """A won game is worth more the sooner it comes (a lost one costs more the sooner it comes)."""
-        winner: int | None = gsm.view().winner
+        """A won game is worth more the sooner it comes (a lost one costs more the sooner it comes). Running out of
+        time (every Boss falls) is half a lost game for everyone, as in AI training (AI_TIMEOUT_REWARD)."""
+        view: GameView = gsm.view()
+        if view.timed_out:
+            return -C.BOT_WIN_SCORE // 2 - depth
+        winner: int | None = view.winner
         if winner is None:
             return self.evaluate(gsm, me)
         return C.BOT_WIN_SCORE + depth if winner == me else -C.BOT_WIN_SCORE - depth
-
-    @staticmethod
-    def _opponent(gsm: GameStateMachine, me: int) -> int:
-        """The other player (a bot plays only in 2-player games, ``constant.BOT_PLAYERS``)."""
-        return next(p.index for p in gsm.view().players if p.index != me)
 
     # ------------------------------------------------------------------ search (ALG)
     def _best_action(self, gsm: GameStateMachine, me: int) -> tuple[Command, int | None]:
@@ -192,21 +197,20 @@ class BotPlayerController(PlayerController):
         if len(actions) == 1:
             log.info("Bot P%d unit %s: only one possible action, no search", me + 1, gsm.active_unit)
             return actions[0], None
-        ordered: list[Command] = sorted(actions, key=_order_key)
-        workers: int = min(self.workers, len(ordered) - 1)  # the first action is searched here
+        workers: int = min(self.workers, len(actions) - 1)  # the first action is searched here
         best: Command
         best_value: int
         if workers > 1:
             try:
-                best, best_value = self._search_parallel(gsm, me, ordered, workers)
+                best, best_value = self._search_parallel(gsm, me, actions, workers)
             except _POOL_ERRORS as error:
                 log.warning("Bot: worker processes failed (%r); searching with one process", error)
                 _drop_pool(self.workers)
                 self.last_moves, workers = 0, 1
-                best, best_value = self._search_sequential(gsm, me, ordered)
+                best, best_value = self._search_sequential(gsm, me, actions)
         else:
             workers = 1
-            best, best_value = self._search_sequential(gsm, me, ordered)
+            best, best_value = self._search_sequential(gsm, me, actions)
         log.info(
             "Bot P%d unit %s: best value %d, %d moves calculated (%d possible now, depth %d, %d workers) in %.2f s",
             me + 1, gsm.active_unit, best_value, self.last_moves, len(actions), self.depth, workers,
@@ -263,7 +267,7 @@ class BotPlayerController(PlayerController):
             return self.evaluate(gsm, me)
         maximising: bool = gsm.active_player == me
         best: int = -C.BOT_WIN_SCORE * 2 if maximising else C.BOT_WIN_SCORE * 2
-        for action in sorted(self.find_action_strategy.find_all_possible_actions(gsm), key=_order_key):
+        for action in self.find_action_strategy.find_all_possible_actions(gsm):
             value: int = self._try(gsm, action, me, depth - 1, alpha, beta)
             if maximising:
                 best = max(best, value)

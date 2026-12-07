@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """In-memory game sessions: one Interaction (and so one GameStateMachine) per game id.
 
 Sessions live in the server process only: run a single worker; a restart drops all games.
@@ -27,6 +29,7 @@ class GameSession:
     created_at: float
     last_access: float
     lock: threading.Lock = field(default_factory=threading.Lock)
+    in_hall_of_fame: bool = False  # the win of this game is saved already (one record per game)
 
 
 class SessionStore:

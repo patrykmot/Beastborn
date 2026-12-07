@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The Calculation Engine (CE) interface.
 
 The CE is stateless: it takes values and returns values, and never changes game state.

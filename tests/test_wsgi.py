@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """PythonAnywhere WSGI entry point (gercio_eu_pythonanywhere_com_wsgi.py)."""
 import importlib.util
 import shutil
@@ -24,7 +26,7 @@ def test_exposes_wsgi_application_that_serves_the_game(monkeypatch):
     assert module.project_home == str(ROOT)
     client = module.application.test_client()
     assert client.get("/").status_code == 200
-    assert client.post("/api/games", json={"players": 2, "seed": 1}).status_code == 201
+    assert client.post("/api/games", json={"seed": 1}).status_code == 201
 
 
 def test_uses_server_folder_when_file_lives_outside_the_project(tmp_path, monkeypatch):

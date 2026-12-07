@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Start the Beastborn web server locally: python main.py  ->  open http://127.0.0.1:8000
 
 On PythonAnywhere the game is served through gercio_eu_pythonanywhere_com_wsgi.py instead.

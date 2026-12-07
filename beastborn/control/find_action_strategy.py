@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Which actions a bot considers: ``FindActionStrategy`` lists the active unit's possible whole turns.
 
 One action = one command that plays the active unit's whole turn (the next unit gets its turn after it), so one action

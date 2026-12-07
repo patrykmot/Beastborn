@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Layering rules: domain <- engine <- game <- control / ui."""
 import ast
 from pathlib import Path
@@ -72,3 +74,17 @@ def test_constant_is_a_leaf_module():
     """Every layer imports beastborn/constant.py, so it must not import beastborn itself (no cycles)."""
     modules = imported_modules(PACKAGE / "constant.py")
     assert not any(m.split(".")[0] == "beastborn" for m in modules), modules
+
+
+def test_every_source_file_carries_the_licence():
+    """GPL-3.0-or-later (LICENSE): every own source file names it in its first lines (vendored files keep theirs)."""
+    root = PACKAGE.parent
+    static = PACKAGE / "ui" / "web" / "static"
+    files = [
+        *PACKAGE.rglob("*.py"), *root.joinpath("tests").rglob("*.py"), *root.joinpath("tools").glob("*.py"),
+        root / "main.py", *root.glob("*_wsgi.py"),
+        static / "index.html", static / "js" / "beastborn.js", static / "css" / "beastborn.css",
+    ]
+    for path in files:
+        head = "\n".join(path.read_text(encoding="utf-8").splitlines()[:5])
+        assert "SPDX-License-Identifier: GPL-3.0-or-later" in head, path

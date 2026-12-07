@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Shared test units and rule helpers.
 
 Tests never read the stats in beastborn/data/units.json (they change with every rebalance). They use the units below:
@@ -9,6 +11,8 @@ formula text set the few rules it was worked out with (``monkeypatch``), and say
 """
 import json
 import math
+import os
+import tempfile
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
@@ -17,6 +21,9 @@ import pytest
 
 from beastborn import constant as C
 from beastborn.domain import EffectKind, EffectSpec, Roster, UnitStats
+
+# The Hall of Fame of a test run goes to a temporary folder, never to the real ~/.beastborn/hof.json
+os.environ[C.ENV_HOF_FILE] = os.path.join(tempfile.mkdtemp(prefix="beastborn-hof-"), C.HOF_FILE_NAME)
 
 # Simple, round-numbered stats for scenario tests. Soldier vs Soldier on flat grass: 4 - 1 = 3 damage.
 SOLDIER = UnitStats(key="soldier", name="Soldier", code="S", hp=10, atk=4, en_atk=2, defense=1, max_en=10, reg_en=6)
@@ -115,3 +122,10 @@ def roster():
 def fixed_units(monkeypatch):
     """new_game() without a roster (also behind the web API) uses FIXED_UNITS, not units.json."""
     monkeypatch.setattr("beastborn.game.setup.load_roster", lambda path=None: fixed_roster())
+
+
+def en(text_json):
+    """A text from the web API (``Text`` JSON, beastborn/i18n.py) in English."""
+    from beastborn.i18n import Text
+
+    return str(Text.from_json(text_json))

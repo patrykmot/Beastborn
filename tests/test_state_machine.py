@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 import random
 from dataclasses import replace
 from fractions import Fraction
@@ -419,24 +421,6 @@ def test_killing_normal_unit_does_not_end_game():
     result = gsm.submit(AttackCommand(2, 4))
     assert [type(e) for e in result.events] == [ev.UnitAttacked, ev.UnitDied]
     assert gsm.phase is Phase.AWAITING_COMMAND
-
-
-def test_eliminated_player_is_skipped_in_three_player_game():
-    board = Board.from_strings([".....", ".....", "....."])
-    weak_king = replace(KING, hp=3)
-    gsm = custom_game(
-        board,
-        [(0, SOLDIER, (0, 0)), (0, KING, (0, 2)), (1, weak_king, (1, 0)), (2, KING, (4, 2))],
-        num_players=3,
-    )
-    gsm.submit(AttackCommand(1, 3))
-    assert gsm.phase is Phase.AWAITING_COMMAND  # two players left
-    gsm.submit(EndTurnCommand())
-    assert gsm.active_player == 2  # Player 2 is out
-    gsm.submit(EndTurnCommand())
-    assert gsm.active_unit == 2 and gsm.view().round == 1
-    gsm.submit(EndTurnCommand())
-    assert gsm.active_unit == 1 and gsm.view().round == 2
 
 
 def test_boss_killed_by_venom_at_own_turn_start():

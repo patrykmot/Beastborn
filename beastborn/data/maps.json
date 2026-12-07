@@ -1,0 +1,87 @@
+{
+  "_comment": "Hand-made maps, chosen on the start screen (the first one is the default). Every grid has 10 rows of 10 characters, row 1 = top of the board. terrain: . = grass, m = mud. elevation: 0, 1 or 2 (mud is always 0; neighbouring tiles differ by at most 1). start: 1 / 2 = where that player's Boss stands, . elsewhere; the rest of the army is placed on the free tiles closest to its Boss. name / description: label keys, translated in labels_en.json and labels_pl.json.",
+  "maps": [
+    {
+      "key": "king_of_the_hill",
+      "name": "map.king_of_the_hill.name",
+      "description": "map.king_of_the_hill.description",
+      "terrain": [
+        "..........",
+        "..........",
+        "..mmmmmm..",
+        "..m....m..",
+        "..m....m..",
+        "..m....m..",
+        "..m....m..",
+        "..mmmmmm..",
+        "..........",
+        ".........."
+      ],
+      "elevation": [
+        "0000000000",
+        "0000000000",
+        "0000000000",
+        "0001111000",
+        "0001221000",
+        "0001221000",
+        "0001111000",
+        "0000000000",
+        "0000000000",
+        "0000000000"
+      ],
+      "start": [
+        "1.........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        ".........2"
+      ]
+    },
+    {
+      "key": "drowned_fords",
+      "name": "map.drowned_fords.name",
+      "description": "map.drowned_fords.description",
+      "terrain": [
+        "........mm",
+        ".........m",
+        "......mm..",
+        ".....mmm..",
+        "......m...",
+        "...m......",
+        "..mmm.....",
+        "..mm......",
+        "m.........",
+        "mm........"
+      ],
+      "elevation": [
+        "0000000000",
+        "0000001000",
+        "0001000000",
+        "0012100000",
+        "0001000000",
+        "0000001000",
+        "0000012100",
+        "0000001000",
+        "0001000000",
+        "0000000000"
+      ],
+      "start": [
+        "1.........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        ".........2"
+      ]
+    }
+  ]
+}

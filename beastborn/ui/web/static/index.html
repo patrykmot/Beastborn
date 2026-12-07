@@ -1,27 +1,69 @@
 <!doctype html>
-<html lang="en" data-bs-theme="dark">
+<!-- SPDX-FileCopyrightText: 2026 Patryk Motyczyński -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en" data-bs-theme="dark" class="i18n-loading">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ game_title }}</title>
   <link rel="icon" href="/static/img/units/boss.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/vendor/pixelify-sans/pixelify-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/vendor/pixelify-sans/pixelify-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
   <link rel="stylesheet" href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="/static/css/beastborn.css">
+  <link rel="stylesheet" href="/static/css/beastborn.css?v={{ game_version }}">
+  <!-- Team colours: the only place they are set (board, sprites, start screen, badges). Any CSS colour works. -->
+  <style>
+    :root {
+      --player-1: #eab308;  /* Player 1, the good side (the knight): Radiant Gold */
+      --player-2: #9333ea;  /* Player 2 or the bot, the bad side (the ogre): Venom Purple */
+    }
+  </style>
 </head>
 <body class="d-flex flex-column min-vh-100">
 
 <nav class="navbar bg-body-tertiary border-bottom px-3">
   <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="/">
-    <span class="sprite brand-icon"></span> {{ game_name }}
+    <span class="sprite brand-icon" data-px="boss" data-color="#e2b830"></span> {{ game_name }}
     <span class="fw-normal text-secondary small">v{{ game_version }}</span>
   </a>
   <div class="d-flex align-items-center gap-2">
     <span id="game-badge" class="badge text-bg-secondary d-none" title="Game id"></span>
-    <button id="btn-copy-link" class="btn btn-sm btn-outline-secondary d-none" title="Copy link to this game">
-      <i class="bi bi-link-45deg"></i> Copy link
+    <button id="btn-copy-link" class="btn btn-sm btn-outline-secondary d-none" title="Copy link to this game" data-i18n-title="ui.copy_link_title">
+      <i class="bi bi-link-45deg"></i> <span data-i18n="ui.copy_link">Copy link</span>
     </button>
-    <button id="btn-new-game" class="btn btn-sm btn-success"><i class="bi bi-plus-lg"></i> New game</button>
+    <div class="dropdown">
+      <button id="btn-settings" class="btn btn-sm btn-outline-secondary" type="button" title="Settings (M: all sound on / off)" data-i18n-title="ui.settings_title"
+              data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+        <i class="bi bi-gear-fill"></i>
+      </button>
+      <div class="dropdown-menu dropdown-menu-end settings-menu">
+        <div class="settings-title" data-i18n="ui.settings.sound">Sound</div>
+        <div class="setting-row">
+          <div class="form-check m-0">
+            <input class="form-check-input" type="checkbox" id="set-music-on">
+            <label class="form-check-label" for="set-music-on"><i class="bi bi-music-note-beamed"></i> <span data-i18n="ui.settings.music">Music</span></label>
+          </div>
+          <input type="range" class="form-range" id="set-music-vol" min="0" max="100" step="5" aria-label="Music volume" data-i18n-aria-label="ui.settings.music_volume">
+          <span class="setting-val" id="set-music-val"></span>
+        </div>
+        <div class="setting-row">
+          <div class="form-check m-0">
+            <input class="form-check-input" type="checkbox" id="set-sfx-on">
+            <label class="form-check-label" for="set-sfx-on"><i class="bi bi-volume-up-fill"></i> <span data-i18n="ui.settings.effects">Effects</span></label>
+          </div>
+          <input type="range" class="form-range" id="set-sfx-vol" min="0" max="100" step="5" aria-label="Effects volume" data-i18n-aria-label="ui.settings.effects_volume">
+          <span class="setting-val" id="set-sfx-val"></span>
+        </div>
+        <div class="settings-title mt-2" data-i18n="ui.settings.language">Language</div>
+        <div class="btn-group btn-group-sm w-100 settings-lang" role="group" aria-label="Language" data-i18n-aria-label="ui.settings.language">
+          <button type="button" class="btn btn-outline-primary" data-lang="en">English</button>
+          <button type="button" class="btn btn-outline-primary" data-lang="pl">Polski</button>
+        </div>
+        <div class="settings-hint" data-i18n="ui.settings.hint">M: all sound on / off · saved in this browser</div>
+      </div>
+    </div>
+    <button id="btn-new-game" class="btn btn-sm btn-success"><i class="bi bi-plus-lg"></i> <span data-i18n="ui.new_game">New game</span></button>
   </div>
 </nav>
 
@@ -33,57 +75,54 @@
         <div class="card-body p-4">
           <div class="text-center mb-3">
             <div class="start-art mb-2">
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/peasant.svg); --team:#d6483f"></span>
-              <span class="sprite sprite-xl" style="--sprite:url(/static/img/units/boss.svg); --team:#e2b830"></span>
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/archer.svg); --team:#3e7cde"></span>
-              <span class="sprite sprite-lg" style="--sprite:url(/static/img/units/big_rat.svg); --team:#a056cc"></span>
+              <span class="sprite sprite-lg" data-px="archer" data-team="0" style="--sprite:url(/static/img/units/archer.svg); --team:var(--player-1)"></span>
+              <span class="sprite sprite-xl" data-px="knight" data-team="0" style="--sprite:url(/static/img/units/knight.svg); --team:var(--player-1)"></span>
+              <span class="start-vs text-secondary" data-i18n="ui.start.vs">vs</span>
+              <span id="start-boss-2" class="sprite sprite-xl face-left" data-px="boss" data-team="1" style="--sprite:url(/static/img/units/boss.svg); --team:var(--player-2)"></span>
+              <span class="sprite sprite-lg face-left" data-px="big_rat" data-team="1" style="--sprite:url(/static/img/units/big_rat.svg); --team:var(--player-2)"></span>
             </div>
-            <h1 class="h3 mb-1">New game</h1>
-            <p class="text-secondary small mb-0">Hot-seat tactics, or play the bot. No dice: energy, terrain and height decide every fight.</p>
+            <h1 class="h3 mb-1" data-i18n="ui.start.title">Prepare for fight!</h1>
+            <p class="text-secondary small mb-0" data-i18n="ui.start.story">Once upon a time, in the land of Mysteria, fair Jenny was stolen away by the monstrous ogre Kali. Only Sir Konrad, a brave knight, traveled half the world to save her. Steel your sword, Konrad—the final fight begins!</p>
           </div>
 
           <form id="start-form" autocomplete="off">
-            <div class="form-label">Players</div>
-            <div class="btn-group w-100 mb-3" role="group" aria-label="Players">
-              <input type="radio" class="btn-check" name="players" id="players-2" value="2" checked>
-              <label class="btn btn-outline-primary" for="players-2">2</label>
-              <input type="radio" class="btn-check" name="players" id="players-3" value="3">
-              <label class="btn btn-outline-primary" for="players-3">3</label>
-              <input type="radio" class="btn-check" name="players" id="players-4" value="4">
-              <label class="btn btn-outline-primary" for="players-4">4</label>
+            <div class="btn-group w-100 mb-3" role="group" aria-label="Opponent" data-i18n-aria-label="ui.start.opponent">
+              <input type="radio" class="btn-check" name="mode" id="mode-pvp" value="pvp">
+              <label class="btn btn-outline-primary" for="mode-pvp"><i class="bi bi-people-fill"></i> <span data-i18n="ui.start.pvp">Player vs Player</span></label>
+              <input type="radio" class="btn-check" name="mode" id="mode-pvb" value="pvb" checked>
+              <label class="btn btn-outline-primary" for="mode-pvb"><i class="bi bi-robot"></i> <span data-i18n="ui.start.pvb">Player vs Ogre</span></label>
             </div>
 
-            <div id="bot-row" class="mb-3">
-              <div class="form-label">Bot <span class="text-secondary small">(2-player games)</span></div>
-              <div class="btn-group w-100" role="group" aria-label="Bot">
-                <input type="radio" class="btn-check" name="bot" id="bot-none" value="">
-                <label class="btn btn-outline-secondary" for="bot-none">No bot</label>
-                <input type="radio" class="btn-check" name="bot" id="bot-p1" value="0">
-                <label class="btn btn-outline-secondary" for="bot-p1"><i class="bi bi-robot"></i> Player 1</label>
-                <input type="radio" class="btn-check" name="bot" id="bot-p2" value="1" checked>
-                <label class="btn btn-outline-secondary" for="bot-p2"><i class="bi bi-robot"></i> Player 2</label>
+            <!-- The battlefield: a hand-made map (beastborn/data/maps.json, the first one is selected) or a random one -->
+            <div class="btn-group w-100 mb-3" role="group" aria-label="Battlefield" data-i18n-aria-label="ui.start.map_kind">
+              <input type="radio" class="btn-check" name="map-kind" id="map-kind-map" value="map" checked>
+              <label class="btn btn-outline-secondary" for="map-kind-map"><i class="bi bi-map-fill"></i> <span data-i18n="ui.start.maps">Battlefields</span></label>
+              <input type="radio" class="btn-check" name="map-kind" id="map-kind-random" value="random">
+              <label class="btn btn-outline-secondary" for="map-kind-random"><i class="bi bi-shuffle"></i> <span data-i18n="ui.start.random_map">Random map</span></label>
+            </div>
+
+            <div id="map-panel" class="mb-3">
+              <label class="form-label" for="map-select" data-i18n="ui.start.map">Map</label>
+              <select class="form-select" id="map-select"></select>
+              <div class="map-pick mt-2">
+                <div id="map-preview" class="map-preview" role="img" aria-label="Map preview" data-i18n-aria-label="ui.start.map_preview"></div>
+                <p id="map-description" class="map-description text-secondary small mb-0"></p>
               </div>
             </div>
 
-            <div class="row g-2 mb-3">
-              <div class="col-7">
-                <label class="form-label" for="size">Map size</label>
-                <select class="form-select" id="size">
-                  <option value="10">Small (10×10)</option>
-                  <option value="12" selected>Normal (12×12)</option>
-                  <option value="16">Large (16×16)</option>
-                </select>
-              </div>
-              <div class="col-5">
-                <label class="form-label" for="seed">Seed</label>
-                <input class="form-control" id="seed" type="number" min="0" placeholder="random">
-              </div>
+            <div id="random-panel" class="mb-3 d-none">
+              <p id="maps-empty" class="text-warning small d-none" data-i18n="ui.start.no_maps">No battlefields could be loaded - play a random map.</p>
+              <label class="form-label" for="seed"><span data-i18n="ui.start.seed">Seed</span> <span class="text-secondary small" data-i18n="ui.start.optional">(optional)</span></label>
+              <input class="form-control" id="seed" type="number" min="0" placeholder="random" data-i18n-placeholder="ui.start.random">
             </div>
 
             <button id="btn-start" type="submit" class="btn btn-success btn-lg w-100">
-              <i class="bi bi-play-fill"></i> Start
+              <i class="bi bi-play-fill"></i> <span data-i18n="ui.start.start">Start</span>
             </button>
           </form>
+          <button id="btn-hof" type="button" class="btn btn-warning w-100 mt-2">
+            <i class="bi bi-trophy-fill"></i> <span data-i18n="ui.hof.open">Hall of Fame</span>
+          </button>
         </div>
       </div>
     </div>
@@ -94,6 +133,7 @@
       <div id="board-wrap">
         <div id="board"></div>
         <div id="fx" aria-hidden="true"></div>
+        <div id="tooltip" class="d-none" role="tooltip"></div>
       </div>
     </div>
 
@@ -104,41 +144,88 @@
             <div id="turn-info" class="fw-semibold"></div>
             <span id="seed-info" class="small text-secondary"></span>
           </div>
+          <!-- The sands of time: only in a game against the bot (MAX_GAME_TURNS unit turns), filled in by beastborn.js -->
+          <div id="sands" class="sands d-none" role="img">
+            <span class="sands-glass"></span>
+            <div class="sands-track" aria-hidden="true"><span class="sands-fill"></span></div>
+            <span class="sands-count" aria-hidden="true"></span>
+          </div>
           <div id="players" class="d-flex flex-wrap gap-2 mt-2"></div>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-header py-1 small text-secondary">Active unit</div>
+        <div class="card-header py-1 small text-secondary" data-i18n="ui.active_unit">Active unit</div>
         <div id="active-info" class="card-body py-2"></div>
       </div>
 
-      <button id="btn-end-turn" class="btn btn-primary btn-lg" title="End this unit's turn (the next unit acts)">
-        <i class="bi bi-hourglass-split"></i> End turn <kbd class="ms-1">E</kbd>
+      <button id="btn-end-turn" class="btn btn-primary btn-lg" title="End this unit's turn (the next unit acts)" data-i18n-title="ui.end_turn_title">
+        <i class="bi bi-hourglass-split"></i> <span data-i18n="ui.end_turn">End turn</span> <kbd class="ms-1">E</kbd>
       </button>
 
       <div class="card log-card">
         <div class="card-header py-1 small text-secondary d-flex justify-content-between">
-          <span>Log</span>
-          <span class="text-body-tertiary">LMB move · attack &nbsp;|&nbsp; E/Space end turn</span>
+          <span data-i18n="ui.log">Log</span>
+          <span class="text-body-tertiary text-normal" data-i18n="ui.log_hint">click: move · attack | E/Space: end turn | M: sound</span>
         </div>
         <ul id="log" class="list-group list-group-flush small"></ul>
-      </div>
-
-      <div class="card">
-        <div class="card-header py-1 small text-secondary">Hover</div>
-        <div id="hover-info" class="card-body py-2 small"></div>
       </div>
     </div>
   </section>
 </main>
 
 <footer class="text-center small text-secondary py-2 border-top">
-  Icons by Delapouite, Lorc &amp; Sbed — <a href="https://game-icons.net" class="link-secondary">game-icons.net</a> — CC BY 3.0 ·
-  jQuery · Bootstrap
+  <span data-i18n="ui.footer.icons">Icons by Delapouite, Lorc &amp; Sbed</span> — <a href="https://game-icons.net" class="link-secondary">game-icons.net</a> — CC BY 3.0 ·
+  <span data-i18n="ui.footer.font">Pixelify Sans font (OFL)</span> · <span data-i18n="ui.footer.sound">ZzFX sound</span> · jQuery · Bootstrap ·
+  <a href="https://github.com/patrykmot/Beastborn" class="link-secondary" target="_blank" rel="noopener"><i class="bi bi-github"></i> <span data-i18n="ui.footer.source">Source code</span></a> ·
+  <a href="https://www.gnu.org/licenses/gpl-3.0.html" class="link-secondary" target="_blank" rel="noopener license" data-i18n="ui.footer.license">GPL-3.0 licence</a>
 </footer>
 
 <div id="toasts" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
+
+<!-- The end of a game against the bot: full-screen picture, music, a Close button back to the start screen -->
+<div id="ending" class="ending d-none" role="dialog" aria-modal="true" aria-labelledby="ending-title">
+  <div class="ending-camera"><div class="ending-image"></div></div>
+  <div class="ending-rays" aria-hidden="true"></div>
+  <div class="ending-shade" aria-hidden="true"></div>
+  <div class="ending-fx" aria-hidden="true"></div>
+  <div class="ending-flash" aria-hidden="true"></div>
+  <div class="ending-text">
+    <div id="ending-hourglass" class="ending-hourglass" aria-hidden="true"></div>
+    <h1 id="ending-title" class="ending-title"></h1>
+    <p id="ending-sub" class="ending-sub"></p>
+    <p id="ending-rounds" class="ending-rounds"></p>
+  </div>
+  <!-- After a win against the bot on a battlefield: the hero writes a name for the Hall of Fame -->
+  <form id="hof-ask" class="hof-ask d-none" autocomplete="off">
+    <div class="hof-ask-title"><i class="bi bi-trophy-fill"></i> <span data-i18n="ui.hof.ask_title">You are a hero!</span></div>
+    <label class="hof-ask-text" for="hof-name" data-i18n="ui.hof.ask_text">Write your name in the Hall of Fame:</label>
+    <div class="hof-ask-row">
+      <input id="hof-name" class="form-control form-control-lg" type="text" maxlength="20" required
+             placeholder="Your name" data-i18n-placeholder="ui.hof.name_placeholder">
+      <button id="btn-hof-save" type="submit" class="btn btn-warning btn-lg">
+        <i class="bi bi-star-fill"></i> <span data-i18n="ui.hof.save">Save</span>
+      </button>
+    </div>
+  </form>
+  <button id="btn-ending-close" class="btn btn-lg ending-close" type="button">
+    <i class="bi bi-x-lg"></i> <span data-i18n="ui.end.close">Close</span>
+  </button>
+</div>
+
+<!-- Hall of Fame (img/hof.jpg): after a win, from the start screen's button, or by itself when nobody touches the start
+     screen for a while (and back again). Close = the start screen. -->
+<div id="hof" class="hof d-none" role="dialog" aria-modal="true" aria-labelledby="hof-title">
+  <div class="hof-image" aria-hidden="true"></div>
+  <div class="hof-panel">
+    <h1 id="hof-title" class="hof-title"><i class="bi bi-trophy-fill"></i> <span data-i18n="ui.hof.title">Hall of Fame</span></h1>
+    <p class="hof-subtitle" data-i18n="ui.hof.subtitle">The bravest knights who beat Ogre Kali on a battlefield</p>
+    <ol id="hof-list" class="hof-list"></ol>
+  </div>
+  <button id="btn-hof-close" class="btn btn-lg hof-close" type="button">
+    <i class="bi bi-x-lg"></i> <span data-i18n="ui.end.close">Close</span>
+  </button>
+</div>
 
 <div class="modal fade" id="game-over-modal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
@@ -149,8 +236,8 @@
         <p class="text-secondary mb-0" id="winner-subtext"></p>
       </div>
       <div class="modal-footer justify-content-center">
-        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Look at the board</button>
-        <button class="btn btn-success" id="btn-modal-new-game"><i class="bi bi-plus-lg"></i> New game</button>
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="ui.over.look">Look at the board</button>
+        <button class="btn btn-success" id="btn-modal-new-game"><i class="bi bi-plus-lg"></i> <span data-i18n="ui.new_game">New game</span></button>
       </div>
     </div>
   </div>
@@ -158,6 +245,7 @@
 
 <script src="/static/vendor/jquery/jquery-3.7.1.min.js"></script>
 <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-<script src="/static/js/beastborn.js"></script>
+<!-- ?v=: browsers keep /static files a day (STATIC_MAX_AGE_SECONDS); a new game version is a new URL, so they load the new files -->
+<script src="/static/js/beastborn.js?v={{ game_version }}"></script>
 </body>
 </html>

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Frontend-neutral UI contracts.
 
 A frontend (pygame, console, web...) renders a ``GameView`` and turns device input into

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Patryk Motyczyński
+# SPDX-License-Identifier: GPL-3.0-or-later
 import json
 
 import pytest
@@ -8,13 +10,15 @@ from beastborn.domain import EffectKind, Position, StatusEffect
 from beastborn.game import new_game
 from beastborn.ui.interaction import Interaction
 from beastborn.ui.interface import ClickTile
+from beastborn.i18n import raw
 from beastborn.ui.web.serializers import render
+from tests.conftest import en
 
 pytestmark = pytest.mark.usefixtures("scenario_rules")  # tests/conftest.py
 
 
 def test_render_is_json_and_matches_gsm():
-    gsm = new_game(3, seed=11)
+    gsm = new_game(seed=11)
     ui = Interaction(gsm)
     unit_id = gsm.active_unit
 
@@ -31,14 +35,14 @@ def test_render_is_json_and_matches_gsm():
 
 
 def test_effects_and_log_limit():
-    gsm = new_game(2, seed=1)
+    gsm = new_game(seed=1)
     gsm._state.units[2].effects = (StatusEffect(EffectKind.VENOM, 1, 2),)
     ui = Interaction(gsm)
-    ui.log.extend(f"line {i}" for i in range(100))
+    ui.log.extend(raw(f"line {i}") for i in range(100))
     state = render("x", ui)
     unit = next(u for u in state["units"] if u["id"] == 2)
     assert unit["effects"] == [{"kind": "venom", "magnitude": 1, "turns": 2}]
-    assert len(state["log"]) == LOG_LINES and state["log"][-1] == "line 99"
+    assert len(state["log"]) == LOG_LINES and en(state["log"][-1]) == "line 99"
 
 
 def test_attacks_are_listed_for_animation():
@@ -58,10 +62,10 @@ def test_attacks_are_listed_for_animation():
     state = render("x", ui)
     assert state["actions"] == {"seq": 1, "steps": [{
         "kind": "attack", "seq": 1, "attacker_id": 1, "target_id": 2, "attacker_type": ARCHER.key, "owner": 0,
-        "from": [0, 0], "to": [2, 0], "ranged": True, "damage": damage, "killed": False,
+        "from": [0, 0], "to": [2, 0], "ranged": True, "damage": damage, "killed": False, "energy": ARCHER.en_atk,
     }]}
     assert next(u for u in state["units"] if u["id"] == 1)["move_penalty"] == ARCHER.move_penalty
-    assert state["log"][-1].startswith(f"P1 Archer shot P2 Soldier for {damage}")
+    assert en(state["log"][-1]).startswith(f"P1 Archer shot P2 Soldier for {damage}")
 
     ui.handle(ClickTile(Position(2, 0)))  # killed; position comes from before the hit
     state = render("x", ui)
@@ -86,24 +90,42 @@ def test_targets_after_a_move_carry_the_move_and_the_walk_is_animated():
     ui.handle(EndTurn())  # both Kings wait: the Soldier (2) is next
     ui.handle(EndTurn())
     assert render("x", ui)["targets"] == [{
-        "unit_id": 4, "damage": 3, "formula": "4 - 1 = 3", "blocked": False,
+        "unit_id": 4, "damage": 3, "formula": {"key": "formula.attack", "params": {"atk": 4, "height": "", "range": "", "def": 1, "raw": "3", "result": ""}}, "blocked": False,
         "move": {"x": 2, "y": 1, "cost": 2 * C.EN_NT, "path": [[0, 1], [1, 1], [2, 1]]},
     }]
     ui.handle(ClickTile(Position(3, 1)))  # walks to (2,1), then hits
     walk, attack = render("x", ui)["actions"]["steps"]  # in order: the walk, then the hit
-    assert walk == {"kind": "move", "seq": 3, "unit_id": 2, "owner": 0, "path": [[0, 1], [1, 1], [2, 1]]}
+    assert walk == {"kind": "move", "seq": 3, "unit_id": 2, "owner": 0, "path": [[0, 1], [1, 1], [2, 1]],
+                    "cost": 2 * C.EN_NT}
     assert (attack["kind"], attack["seq"], attack["from"], attack["to"]) == ("attack", 3, [2, 1], [3, 1])
 
 
-def test_bot_fields_and_speech_step():
-    from beastborn.control import BotPlayerController, BotVoice, Mood
+def test_effect_ticks_are_listed_for_combat_text():
+    from beastborn.domain import Board
+    from beastborn.game import custom_game
+    from beastborn.ui.interface import EndTurn
+    from tests.conftest import KING, SOLDIER
 
-    gsm = new_game(2, seed=3)
-    ui = Interaction(gsm, controllers={0: BotPlayerController(1, BotVoice({m: ["hi"] for m in Mood}))})
+    board = Board.from_strings([".....", ".....", "....."])
+    gsm = custom_game(board, [(0, KING, (0, 0)), (1, KING, (4, 2)), (1, SOLDIER, (3, 1))])
+    gsm._state.units[2].effects = (StatusEffect(EffectKind.VENOM, 2, 3),)  # P2's King is poisoned
+    ui = Interaction(gsm)
+    ui.handle(EndTurn())  # P1's King waits: P2's King starts its turn and the Venom ticks
+    ticks = [step for step in render("x", ui)["actions"]["steps"] if step["kind"] == "tick"]
+    assert ticks == [{"kind": "tick", "seq": 1, "unit_id": 2, "owner": 1, "effect": "venom", "amount": 2,
+                      "at": [4, 2], "killed": False}]
+
+
+def test_bot_fields_and_speech_step():
+    from beastborn.control import BotPlayerController, BotVoice, Mood, RandomAllFindActionStrategy
+
+    gsm = new_game(seed=3)
+    ui = Interaction(gsm, controllers={0: BotPlayerController(1, BotVoice({m: ["hi"] for m in Mood}),
+                                                         find_action_strategy=RandomAllFindActionStrategy())})
     state = render("g", ui)
     assert state["watching"] and [p["bot"] for p in state["players"]] == [True, False]
     assert ui.tick()
     state = json.loads(json.dumps(render("g", ui)))
     say = state["actions"]["steps"][-1]
-    assert say == {"kind": "say", "seq": state["actions"]["seq"], "player": 0, "unit_id": say["unit_id"], "text": "hi"}
+    assert say == {"kind": "say", "seq": state["actions"]["seq"], "player": 0, "unit_id": say["unit_id"], "text": {"key": "raw", "params": {"text": "hi"}}}
     assert not state["watching"]
