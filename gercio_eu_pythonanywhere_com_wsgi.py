@@ -39,6 +39,25 @@ if project_home not in sys.path:
 # os.environ.setdefault("BEASTBORN_SESSION_TTL", "1800")
 # os.environ.setdefault("BEASTBORN_MAX_GAMES", "100")
 
+# tinygrad backend for the AI bot. Its default CPU device compiles with the `clang` program, which PythonAnywhere
+# does not have; the LLVM device compiles through the libLLVM library (libLLVM-15 there) instead.
+# Only on Linux without clang, so a local run keeps tinygrad's default. Must happen before beastborn (and so
+# tinygrad) is imported. setdefault: a DEV set outside still wins.
+import shutil  # noqa: E402
+
+if sys.platform == "linux" and shutil.which(os.environ.get("CC", "clang")) is None:
+    os.environ.setdefault("DEV", "LLVM")
+
+if os.environ.get("DEV", "").upper() == "LLVM":
+    # LLVM 15 reads tinygrad's code in its old "typed pointer" mode and rejects it ("'%v3' defined with type
+    # 'float*' but expected '<4 x float>*'"): switch it to opaque pointers first. LLVM 17+ has only opaque
+    # pointers and no such function, so there is nothing to do.
+    import tinygrad.runtime.autogen.llvm as _llvm  # noqa: E402
+
+    _set_opaque_pointers = getattr(_llvm._libraries["llvm"], "LLVMContextSetOpaquePointers", None)
+    if _set_opaque_pointers is not None:
+        _set_opaque_pointers(_llvm.LLVMGetGlobalContext(), 1)
+
 # INFO logs (e.g. every bot search: best value, moves calculated) go to the server log (Web tab -> Log files).
 import logging  # noqa: E402
 
