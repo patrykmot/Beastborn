@@ -48,6 +48,16 @@ BotFactory = Callable[[random.Random, Path], PlayerController]
 log: logging.Logger = logging.getLogger(__name__)
 
 
+class StaticRequestsLogFilter(logging.Filter):
+    """Drops the development server's request lines for /static files; every other request stays in the log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return f" {C.STATIC_URL_PATH}/" not in record.getMessage()
+
+
+STATIC_REQUESTS_LOG_FILTER: logging.Filter = StaticRequestsLogFilter()  # one object: addFilter() adds it only once
+
+
 class InvalidBody(HTTPException):
     """422 whose ``detail`` is pydantic's error list (same body shape the browser already reads)."""
 
@@ -143,6 +153,10 @@ def create_app(
         static_url_path=C.STATIC_URL_PATH,
         template_folder=str(C.STATIC_DIR),  # index.html gets the name and version filled in
     )
+    # Flask sends /static files with "no-cache" by default, so the browser asked again (304) for every file on every
+    # page load; now it keeps them for a day. Only /static: index.html and /api are rendered fresh for every request.
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = C.STATIC_MAX_AGE_SECONDS
+    logging.getLogger(C.WERKZEUG_LOGGER).addFilter(STATIC_REQUESTS_LOG_FILTER)
     app.json.sort_keys = False  # type: ignore[attr-defined]  # keep the key order of render()
     if store is None:  # note: an empty store is falsy (it has __len__), so no "store or ..."
         store = default_store()

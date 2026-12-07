@@ -20,7 +20,7 @@ from typing import Final
 
 # =============================================s========================= application
 GAME_NAME: Final[str] = "Beastborn"
-GAME_VERSION: Final[str] = "0.10"
+GAME_VERSION: Final[str] = "1.0"
 GAME_TITLE: Final[str] = f"{GAME_NAME} v{GAME_VERSION}"  # shown in the browser and the server console
 
 # ====================================================================== paths
@@ -240,6 +240,8 @@ DEFAULT_PORT: Final[int] = 8000
 STATIC_URL_PATH: Final[str] = "/static"
 INDEX_FILE: Final[str] = "index.html"
 SESSIONS_KEY: Final[str] = "beastborn.sessions"  # Flask app.extensions key
+STATIC_MAX_AGE_SECONDS: Final[int] = 24 * 60 * 60  # browsers reuse a /static file this long without asking again
+WERKZEUG_LOGGER: Final[str] = "werkzeug"  # request log of the development server (python main.py)
 DEFAULT_TTL_SECONDS: Final[int] = 30 * 60  # idle time before a game expires
 DEFAULT_MAX_SESSIONS: Final[int] = 100  # games kept in memory at once
 ENV_SESSION_TTL: Final[str] = "BEASTBORN_SESSION_TTL"

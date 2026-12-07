@@ -62,6 +62,8 @@
   "ui.footer.icons": "Icons by Delapouite, Lorc & Sbed",
   "ui.footer.font": "Pixelify Sans font (OFL)",
   "ui.footer.sound": "ZzFX sound",
+  "ui.footer.source": "Source code",
+  "ui.footer.license": "GPL-3.0 licence",
   "ui.turn.round": "R{round}",
   "ui.turn.score_title": "Score of {player}: enemy HP lost (Boss HP x10) + height of own units",
   "ui.turn.seed": "seed {seed}",

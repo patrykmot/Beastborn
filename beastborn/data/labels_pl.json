@@ -64,6 +64,8 @@
   "ui.footer.icons": "Ikony: Delapouite, Lorc i Sbed",
   "ui.footer.font": "Czcionka Pixelify Sans (OFL)",
   "ui.footer.sound": "Dźwięki ZzFX",
+  "ui.footer.source": "Kod źródłowy",
+  "ui.footer.license": "Licencja GPL-3.0",
   "ui.turn.round": "R{round}",
   "ui.turn.score_title": "Wynik ({player}): utracone HP wroga (HP Bossa x10) + wysokość własnych jednostek",
   "ui.turn.seed": "ziarno {seed}",

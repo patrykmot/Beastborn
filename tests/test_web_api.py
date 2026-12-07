@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Patryk Motyczyński
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Web API tests (Flask test client - no browser needed)."""
+import logging
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -216,7 +217,7 @@ def test_index_and_all_referenced_static_files_exist(client):
     html = response.text
     css = (STATIC_DIR / "css" / "beastborn.css").read_text(encoding="utf-8")
     js = (STATIC_DIR / "js" / "beastborn.js").read_text(encoding="utf-8")
-    referenced = set(re.findall(r'(?:src|href)="/static/([^"]+)"', html))
+    referenced = set(re.findall(r'(?:src|href)="/static/([^"?]+)', html))  # without ?v=<version>
     referenced |= set(re.findall(r"url\(/static/([^)]+)\)", html + css))
     referenced |= {f"img/units/{name}.svg" for name in re.findall(r'"(boss|knight|big_rat|peasant|archer)"', js)}
     assert referenced, "nothing found - regexes broken?"
@@ -234,6 +235,29 @@ def test_music_tracks_are_served(client):
         assert client.get(f"/static/{rel}").status_code == 200, rel
 
 
+def test_static_files_are_cached_for_a_day_but_the_page_is_not(client):
+    response = client.get("/static/css/beastborn.css")
+    assert response.status_code == 200
+    assert response.cache_control.max_age == C.STATIC_MAX_AGE_SECONDS == 24 * 60 * 60
+    assert not response.cache_control.no_cache
+    response.close()
+    assert client.get("/").cache_control.max_age is None
+    assert client.get("/api/maps").cache_control.max_age is None
+
+
+def test_static_requests_are_not_in_the_server_log(client):
+    werkzeug_log = logging.getLogger(C.WERKZEUG_LOGGER)
+
+    def request_line(path, code):  # what werkzeug's development server logs for every request
+        return logging.LogRecord(C.WERKZEUG_LOGGER, logging.INFO, __file__, 0, '127.0.0.1 - - [07/Dec/2026 08:24:22] "%s" %s %s',
+                                 (f"GET {path} HTTP/1.1", code, "-"), None)
+
+    assert not werkzeug_log.filter(request_line("/static/img/terrain/px/grass_0.png", 304))
+    assert not werkzeug_log.filter(request_line("/static/js/beastborn.js", 200))
+    assert werkzeug_log.filter(request_line("/api/games/0123/intents", 200))
+    assert werkzeug_log.filter(request_line("/", 200))
+
+
 def test_index_shows_name_and_version(client):
     from beastborn.constant import GAME_NAME, GAME_TITLE, GAME_VERSION
 
@@ -241,6 +265,15 @@ def test_index_shows_name_and_version(client):
     assert f"<title>{GAME_TITLE}</title>" in html
     assert GAME_NAME in html and f"v{GAME_VERSION}" in html
     assert "{{" not in html, "a template placeholder was left unfilled"
+
+
+def test_own_css_and_js_urls_carry_the_game_version(client):
+    """Browsers cache /static files for a day: a new version must be a new URL, or players keep the old JS/CSS."""
+    from beastborn.constant import GAME_VERSION
+
+    html = client.get("/").text
+    assert f'href="/static/css/beastborn.css?v={GAME_VERSION}"' in html
+    assert f'src="/static/js/beastborn.js?v={GAME_VERSION}"' in html
 
 
 def test_every_roster_unit_has_a_sprite():
