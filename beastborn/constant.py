@@ -20,7 +20,7 @@ from typing import Final
 
 # =============================================s========================= application
 GAME_NAME: Final[str] = "Beastborn"
-GAME_VERSION: Final[str] = "1.2"
+GAME_VERSION: Final[str] = "1.3"
 GAME_TITLE: Final[str] = f"{GAME_NAME} v{GAME_VERSION}"  # shown in the browser and the server console
 
 # ====================================================================== paths
