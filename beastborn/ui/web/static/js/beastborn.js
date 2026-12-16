@@ -360,9 +360,27 @@ $(function () {
       });
     }
 
+    /**
+     * An SVG icon as an image with a real size. The icons have only a viewBox; Firefox draws such an SVG
+     * on a canvas as if it were 300 x 150 (the icon centred in it), so it came out squashed to half width.
+     */
+    async function loadSvg(url, px) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${url}: ${response.status}`);
+      let text = await response.text();
+      text = text.replace(/<svg\b([^>]*)>/, (tag, attrs) =>
+        /\swidth=/.test(attrs) ? tag : `<svg width="${px}" height="${px}"${attrs}>`);
+      const blobUrl = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+      try {
+        return await loadImage(blobUrl);
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
+    }
+
     /** The icon's shape, thresholded to RES x RES pixels, filled with a team-tinted ramp and a dark outline. */
     async function draw(type, hex) {
-      const img = await loadImage(`/static/img/units/${type}.svg`);
+      const img = await loadSvg(`/static/img/units/${type}.svg`, RES * 8);
       const size = RES - 2;  // one pixel of room for the outline on each side
       const shape = document.createElement("canvas");
       shape.width = shape.height = RES;
